@@ -1,0 +1,75 @@
+.install-callout{
+  position:relative;
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding:14px 16px;
+  background:var(--cl-lavender);
+  border:1px solid #d8c4fb;
+  border-radius:16px;
+  color:var(--cl-navy);
+  margin:0 0 16px;
+}
+.install-account-card{
+  background:var(--cl-white);
+  border:1px solid var(--cl-border);
+  box-shadow:var(--cl-shadow);
+  margin:0;
+}
+.install-callout>img{flex:0 0 44px;width:44px;height:44px;border-radius:11px;display:block}
+.install-callout-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px;padding-right:4px}
+.install-callout-copy strong{font-size:15px;line-height:1.3}
+.install-callout-copy span{font-size:13px;line-height:1.4;color:var(--cl-muted)}
+.install-callout-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.install-app-button{
+  background:var(--cl-purple);
+  color:var(--cl-white);
+  border:0;
+  border-radius:12px;
+  min-height:44px;
+  padding:10px 16px;
+  font:inherit;
+  font-weight:750;
+  font-size:14px;
+  cursor:pointer;
+  white-space:nowrap;
+}
+.install-app-button:hover{background:var(--cl-purple-deep)}
+.install-dismiss{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:38px;
+  height:38px;
+  min-width:38px;
+  min-height:38px;
+  border:1px solid #d8c4fb;
+  border-radius:10px;
+  background:rgba(255,255,255,.7);
+  color:var(--cl-muted);
+  cursor:pointer;
+  flex-shrink:0;
+}
+.install-dismiss:hover{background:var(--cl-white);color:var(--cl-navy)}
+.install-help{
+  padding:16px;
+  margin:10px 0 16px;
+  background:var(--cl-white);
+  border:1px solid var(--cl-border);
+  border-radius:14px;
+  line-height:1.55;
+  font-size:14px;
+  overflow-wrap:anywhere;
+}
+.install-help ol{padding-left:20px}
+.install-help li{margin:6px 0}
+@media(max-width:600px){
+  .install-callout{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px 12px;padding:14px;align-items:center}
+  .install-callout>img{width:44px;height:44px;grid-column:1;grid-row:1}
+  .install-callout-copy{grid-column:2;grid-row:1;padding-right:0}
+  .install-callout-actions{display:contents}
+  .install-dismiss{grid-column:3;grid-row:1;align-self:start}
+  .install-app-button{grid-column:1/-1;grid-row:2;width:100%}
+  .install-account-card{grid-template-columns:44px minmax(0,1fr)}
+}
+@media(display-mode:standalone){.install-callout,.install-help{display:none}}

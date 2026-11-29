@@ -1,24 +1,23 @@
 import Appointments from './Appointments.jsx';
-import ServiceLocation from './ServiceLocation.jsx';
-import {allowsServiceLocation} from '../shared/service-location.js';
-import AppointmentPicker from './AppointmentPicker.jsx';
-import {Choices} from './ListingForm.jsx';
-import {cleaningPropertyTypes,cleaningAreas,propertyKeysMatch} from '../shared/booking-options.js';
+import {allowsServiceLocation,serviceAreas} from '../shared/service-location.js';
+import {propertyKeysMatch} from '../shared/booking-options.js';
 import {coverPhotoUrl} from './cover-photo.js';
 import ProfilePhoto,{Avatar} from './ProfilePhoto.jsx';
 import HelpCenter,{ExploreHelp} from './HelpCenter.jsx';
 import AccountDashboard from './AccountDashboard.jsx';
+import ProviderSetupAssistant from './ProviderSetupAssistant.jsx';
 import PhoneAlerts from './PhoneAlerts.jsx';
 import ListingReviews from './ListingReviews.jsx';
+import {useListingRatings,invalidateListingRating,ListingRating} from './listing-ratings.jsx';
 import {ReportButton,ContentPlacements,Announcements} from './CommunityContent.jsx';
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
-import {CarFront,Hand,ArrowDown,ArrowRight,ArrowUpRight,Bell,BookOpen,Check,ChevronDown,House,MapPin,Menu,MessageCircle,Plus,Scissors,Search,Shirt,Sparkles,Star,Store,WandSparkles,WashingMachine,X} from 'lucide-react';
-import {campus,categories as baseCategories,money} from '../server/seed.js';
+import {ArrowRight,ArrowUpRight,Bell,Bookmark,BookOpen,CalendarCheck,Check,ChevronDown,HelpCircle,House,Inbox,MapPin,Menu,MessageCircle,Plus,Search,Store,User,X} from 'lucide-react';
+import {campus,money} from '../server/seed.js';
 import './style.css';
 import Logo from './Logo.jsx';
-import CampusGuide,{GuideMenu,GuideSidebar,guideHref} from './CampusGuide.jsx';
-import {CookingRequest,FoodOrderForm,DeliveryRequest,FoodOrderSummary,DeliverySummary} from './Commerce.jsx';
+import CampusGuide,{GuideLinks,GuideMenu,guideHref} from './CampusGuide.jsx';
+import {FoodOrderForm,DeliveryRequest} from './Commerce.jsx';
 import {defaultCategories} from '../shared/category-defaults.js';
 import Welcome from './Welcome.jsx';
 import MarketplaceHero from './MarketplaceHero.jsx';
@@ -33,29 +32,29 @@ import CompactCategories from './CompactCategories.jsx';
 import MediaViewer from './MediaViewer.jsx';
 import {BusinessForm,BusinessPage,LinkListingForm} from './Businesses.jsx';
 import Gallery from './Gallery.jsx';
-import TransportRequest,{RideDetails} from './Transport.jsx';
+import {RideDetails} from './Transport.jsx';
 import PwaPanel from './PwaPanel.jsx';
 import OfferForm,{OfferTerms} from './OfferForm.jsx';
 import Roommates from './Roommates.jsx';
 import MessageThread from './MessageThread.jsx';
-import {servicePresets,propertyTypes} from '../shared/listing-options.js';
-import {appointmentTypes,serviceName} from '../shared/marketplace.js';
+import {propertyTypes} from '../shared/listing-options.js';
+import {appointmentTypes} from '../shared/marketplace.js';
 import GoogleSignIn from './GoogleSignIn.jsx';
 import EditForm,{ListingDetails} from './ListingForm.jsx';
+import MyBusinessPage from './MyBusinessPage.jsx';
+import AccountPage from './AccountPage.jsx';
+import RequestForm from './RequestForm.jsx';
 
-const icons=[Sparkles,Scissors,WandSparkles,Shirt,WashingMachine,Star,BookOpen,House,Hand,CarFront];
-const categoryColors=['#fce4e3','#ece7ff','#f9e7ff','#f9ebdb','#e0ebff','#dff0df','#ffeacf','#ffebda'];
 const naira=value=>'₦'+money(value);
-const formData=e=>Object.fromEntries(new FormData(e.currentTarget));
 const initial={campuses:[campus],listings:[],requests:[],user:null,sessionExpiresAt:null};
 
 const AdminApp=React.lazy(()=>import('./Admin.jsx'));
 function App(){
  const [data,setData]=useState(initial);
  const [guideOpen,setGuideOpen]=useState(false),[guideId,setGuideId]=useState('events');
- useEffect(()=>{const desktop=window.matchMedia('(min-width: 1024px)');const update=()=>{if(desktop.matches)setGuideOpen(false);};desktop.addEventListener('change',update);return()=>desktop.removeEventListener('change',update);},[]);
+ useEffect(()=>{const desktop=window.matchMedia('(min-width: 900px)');const update=()=>{if(desktop.matches)setGuideOpen(false);};desktop.addEventListener('change',update);return()=>desktop.removeEventListener('change',update);},[]);
  const [foodPath,setFoodPath]=useState('all');
- const records=data.categoryRecords || defaultCategories,categories=records.filter(c=>c.visible!==false).map(c=>c.value),guide=data.guide || {menuItems:[],entries:[]};
+ const savedRecords=data.categoryRecords || [],savedIds=new Set(savedRecords.map(c=>c.id)),records=[...savedRecords,...defaultCategories.filter(c=>!savedIds.has(c.id))].sort((a,b)=>a.displayOrder-b.displayOrder),categories=records.filter(c=>c.visible!==false).map(c=>c.value),guide=data.guide || {menuItems:[],entries:[]};
  const [sessionStatus,setSessionStatus]=useState('checking');
  const [route,setRoute]=useState(()=>parseAppRoute(location.href));
  const routeRef=useRef(route),readyRef=useRef(false),dataRef=useRef(initial),authSubmittingRef=useRef(false);
@@ -63,6 +62,8 @@ function App(){
  const [page,setPage]=useState('Explore');
  const [category,setCategory]=useState('');
  const [query,setQuery]=useState('');
+ const [areaFilter,setAreaFilter]=useState('');
+ const [modeFilter,setModeFilter]=useState('');
  const [modal,setModal]=useState(null);
  const [error,setError]=useState('');
  const [offline,setOffline]=useState(false);
@@ -80,6 +81,7 @@ function App(){
  const userRef=useRef(null);const refreshSeq=useRef(0);const pendingMutations=useRef(new Map());const modalRef=useRef(null);modalRef.current=modal;
  const requiredFor=(type,extra={})=>type==='request'?(extra.category==='Housing'||extra.target?.category==='Housing'?null:'customer'):type==='quote'?(requests.find(r=>r.id===extra.request)?.category==='Housing'?null:'provider'):['business-edit','link-listing'].includes(type)?'provider':['food-order','delivery-request'].includes(type)?'customer':type==='edit'?(extra.initialCategory==='Housing'||listings.find(l=>l.id===extra.listing)?.category==='Housing'?null:'provider'):null;
  const listings=data.listings;
+ const ratings=useListingRatings(listings,!!user);
  const businesses=data.businesses || [];
  const ownBusinesses=businesses.filter(b=>user&&b.owner===user.id);
  const selectedBusiness=businesses.find(b=>b.id===businessPage);
@@ -102,7 +104,7 @@ function App(){
  const unread=data.unreadCount || 0;
  const campusName=data.campuses.find(c=>c.id===user?.campus)?.name || campus.name;
  function applyAppRoute(r,nextData=dataRef.current){
-   setPage(r.page || 'Dashboard');setCategory('');setQuery('');setHousingBudget('');setHousingType('');setModal(null);setError('');
+   setPage(r.page || 'Dashboard');setCategory('');setQuery('');setAreaFilter('');setModeFilter('');setHousingBudget('');setHousingType('');setFoodPath('all');setModal(null);setError('');
    if(r.guideId)setGuideId(r.guideId);
    if(r.businessId){setBusinessPage(r.businessId);if(!nextData.businesses?.some(b=>b.id===r.businessId)){setPage('Dashboard');setError('Business unavailable.');}}
    if(r.requestId){const request=nextData.requests.find(x=>x.id===r.requestId);if(!request){setError('Request unavailable.');return;}setRequestTab(request.owner===nextData.user.id?'Mine':'Incoming');setModal(r.chat?{type:'chat',request:r.requestId,offer:r.offerId}:{type:'request-detail',request:r.requestId,focusOffer:r.offerId});}
@@ -121,7 +123,7 @@ function App(){
  }
  function clearPrivate(message=''){
    ++refreshSeq.current;readyRef.current=true;userRef.current=null;pendingMutations.current.clear();
-   const clean={...initial,campuses:dataRef.current.campuses || initial.campuses,notifications:[],unreadCount:0,linkedAccounts:[],roommateConversations:[],roommatePosts:[],businesses:[]};dataRef.current=clean;setData(clean);setGuideOpen(false);setSessionStatus('anonymous');setPage('Explore');setModal(null);setAuthPrompt(false);setGallery(null);setMedia(null);setBusinessPage(null);setPhoto('');setToast('');setHousingBudget('');setHousingType('');setRequestTab('Mine');setCategory('');setQuery('');setError(message);
+   const clean={...initial,campuses:dataRef.current.campuses || initial.campuses,notifications:[],unreadCount:0,linkedAccounts:[],roommateConversations:[],roommatePosts:[],businesses:[]};dataRef.current=clean;setData(clean);setGuideOpen(false);setSessionStatus('anonymous');setPage('Explore');setModal(null);setAuthPrompt(false);setGallery(null);setMedia(null);setBusinessPage(null);setPhoto('');setToast('');setHousingBudget('');setHousingType('');setRequestTab('Mine');setCategory('');setQuery('');setAreaFilter('');setModeFilter('');setFoodPath('all');setError(message);
  }
  async function refresh(){
    if(document.visibilityState==='hidden')return;
@@ -199,11 +201,15 @@ function App(){
  function request(target){if(target?.food?.kind==='menu'){gated('food-order',{listing:target.id});return;}if(target?.category==='Delivery'){gated('delivery-request',{listing:target.id});return;}gated('request',{target,category:target?.category || (page==='Housing'?'Housing':category)});}
  function choose(cat){
    if(cat==='Housing'){go('Housing');return;}
-   navigate('/app/marketplace');setFoodPath('all');setCategory(cat);setQuery('');
+   navigate('/app/marketplace');setFoodPath('all');setCategory(cat);setQuery('');setAreaFilter('');setModeFilter('');
    requestAnimationFrame(()=>document.getElementById('results')?.scrollIntoView({behavior:'smooth',block:'start'}));
  }
  const visible=listings.filter(l=>l.available && (page==='Housing'?l.category==='Housing'&&(!housingType||propertyKeysMatch(housingType,l.propertyType)):l.category!=='Housing') &&
-   records.some(c=>c.visible!==false&&(c.id===l.categoryId||c.value===l.category)) && (!category || l.categoryId===records.find(c=>c.value===category)?.id || l.category===category) && (category!=='Food & Cooking'||foodPath!=='menu'||l.food?.kind==='menu') && (!housingBudget || l.price+l.fees<=Number(housingBudget)) &&
+   records.some(c=>c.visible!==false&&(c.id===l.categoryId||c.value===l.category)) &&
+   (!category || l.categoryId===records.find(c=>c.value===category)?.id || l.category===category) &&
+   (category!=='Food & Cooking'||foodPath!=='menu'||l.food?.kind==='menu') &&
+   (!housingBudget || l.price+l.fees<=Number(housingBudget)) &&
+   (page!=='Explore' || ((!areaFilter || l.area===areaFilter) && (!modeFilter || l.modes?.includes(modeFilter)))) &&
    (!query || [l.title,l.category,l.package,l.area,businesses.find(b=>b.id===l.businessId)?.name].some(v=>v?.toLowerCase().includes(query.toLowerCase()))));
  const activeRequest=requests.find(r=>r.id===modal?.request);
  const activeOffer=activeRequest?.offers.find(o=>o.id===modal?.offer);
@@ -225,63 +231,111 @@ function App(){
 
  function manageListing(l){return <article className="request-card manage" key={l.id}><div><span className="eyebrow">{l.category}</span><h3>{l.title}</h3><p>{l.available?'Available':l.category==='Housing'?'Rented':'Unavailable'}</p></div><div className="row-actions"><button className="secondary" onClick={()=>{setPhoto(l.image);gated('edit',{listing:l.id});}}>Edit</button><button className="secondary" onClick={()=>send('listings/'+l.id+'/availability',{available:!l.available})}>{l.available?(l.category==='Housing'?'Mark rented':'Pause listing'):'Make available'}</button></div></article>;}
  function cards(items){return items.length?<div className="cards">{items.map(l=><article className="listing" key={l.id}><button className="listing-card-link" onClick={()=>profile(l)}>
-   <div className={'listing-photo '+(!coverPhotoUrl(l)?'no-photo':'')}>{coverPhotoUrl(l)?<img src={coverPhotoUrl(l)} alt=""/>:<Store size={42}/>}{!l.flyerPhotoId&&<><span className="pill">{l.role || l.categoryName || l.category}</span><span className="image-arrow"><ArrowUpRight size={16}/></span></>}</div>
-   <div className="listing-info"><div className="meta">{l.flyerPhotoId&&<>{l.role || l.categoryName || l.category}<span>·</span></>}<MapPin size={13}/>{l.area}<span>·</span>{l.demo?'Sample listing':l.modes.join(' / ')}</div><h3>{l.title}</h3>{!l.demo&&<p className="muted">{l.category==='Housing'?(l.availabilityConfirmedAt?'Availability confirmed '+new Date(l.availabilityConfirmedAt).toLocaleDateString('en-NG'):'Availability date unconfirmed'):l.available?(l.availabilityLabel==='Available today'&&new Date(l.availabilityConfirmedAt).toLocaleDateString('en-NG',{timeZone:'Africa/Lagos'})===new Date().toLocaleDateString('en-NG',{timeZone:'Africa/Lagos'})?'Available today':'By appointment'):'Unavailable'}</p>}{l.category==='Housing'&&l.propertyType&&<p className="muted">{l.propertyType}</p>}{l.businessId&&<p className="service-business-name">{businesses.find(b=>b.id===l.businessId)?.name}</p>}<div className="card-foot"><span>{l.category==='Housing'?'Total move in':'From'}</span><strong>{l.pricingMode==='quote'?'Request a quote':naira(l.price+(l.fees || 0))}</strong></div></div>
+   <div className={'listing-photo '+(l.flyerPhotoId?'is-flyer ':'')+(!coverPhotoUrl(l)?'no-photo':'')}>{coverPhotoUrl(l)?<img src={coverPhotoUrl(l)} loading="lazy" decoding="async" alt=""/>:<Store size={42}/>}{!l.flyerPhotoId&&<><span className="pill">{l.role || l.categoryName || l.category}</span><span className="image-arrow"><ArrowUpRight size={16}/></span></>}</div>
+    <div className="listing-info"><div className="meta">{l.flyerPhotoId&&<>{l.role || l.categoryName || l.category}<span>·</span></>}<MapPin size={13}/>{l.area}<span>·</span>{l.demo?'Sample listing':l.modes.join(' / ')}</div><h3>{l.title}</h3>{!l.demo&&<p className="muted">{l.category==='Housing'?(l.availabilityConfirmedAt?'Availability confirmed '+new Date(l.availabilityConfirmedAt).toLocaleDateString('en-NG'):'Availability date unconfirmed'):l.available?(l.availabilityLabel==='Available today'&&new Date(l.availabilityConfirmedAt).toLocaleDateString('en-NG',{timeZone:'Africa/Lagos'})===new Date().toLocaleDateString('en-NG',{timeZone:'Africa/Lagos'})?'Available today':'By appointment'):'Unavailable'}</p>}{l.category==='Housing'&&l.propertyType&&<p className="muted">{l.propertyType}</p>}{l.businessId&&<p className="service-business-name">{businesses.find(b=>b.id===l.businessId)?.name}</p>}<ListingRating listing={l} summary={ratings?.[l.id]}/><div className="card-foot"><span>{l.category==='Housing'?'Total move in':'From'}</span><strong>{l.pricingMode==='quote'?'Request a quote':naira(l.price+(l.fees || 0))}</strong></div></div>
  </button>{l.category==='Housing'&&l.hasVideo&&<button className="secondary listing-video-button" onClick={()=>setGallery({...l,videoFirst:true})}>Watch video</button>}</article>)}</div>:<div className="empty"><Search size={24}/><h3>No listings found</h3><p>Try another search or send a request to available providers.</p><button className="secondary" onClick={()=>request()}>Send a request <ArrowRight size={16}/></button></div>;}
  const listing=listings.find(l=>l.id===modal?.listing);
  const listingCover=listing&&coverPhotoUrl(listing,businesses.find(b=>b.id===listing.businessId));
  if(sessionStatus==='checking')return <div className="session-check" role="status"><Logo/><p>Opening Campus Loop…</p></div>;
  if(!user||route.kind!=='protected')return <div className="public-entry"><div className="public-install"><PwaPanel user={user}/></div>{error&&<p className="error public-error" role="alert">{error}</p>}{route.kind==='signin'||route.kind==='signup'?<main className="auth-screen"><a className="auth-back" href="/" onClick={e=>{e.preventDefault();setError('');navigate(welcomePath(route.next));}}>← Back to welcome</a><div className="auth-card"><AccountForm key={route.kind+(route.requiredRole || '')} signup={route.kind==='signup'} accountRole={route.requiredRole} requiredRole={route.requiredRole} campuses={data.campuses} busy={busy} onSend={send} onError={setError} onSuccess={finishAuth} onModeChange={(signup,role)=>{setError('');navigate(signup&&!role?'/':authPath({signup,role,next:route.next}));}}/></div></main>:<Welcome content={data.welcome} next={route.next} onNavigate={navigate}/>}</div>;
  return <>
- {guideOpen&&<GuideMenu activeId={page==='Guide'?guideId:null} items={guide.menuItems} onClose={()=>setGuideOpen(false)} onChoose={id=>{setGuideOpen(false);navigate(guideHref(id));}}/>}
- <header><div className="header-inner"><button className="icon-btn guide-menu-toggle" aria-label="Open Campus Guide" aria-controls="campus-guide-menu" aria-expanded={guideOpen} onClick={()=>setGuideOpen(!guideOpen)}><Menu size={22}/></button>
-   <button className="brand" aria-label="Campus Loop home" onClick={()=>go('Explore')}><Logo/></button>
+ {guideOpen&&<GuideMenu activeId={page==='Guide'?guideId:null} items={guide.menuItems} onClose={()=>setGuideOpen(false)} onChoose={id=>{setGuideOpen(false);navigate(guideHref(id));}} user={user} page={page} incoming={incoming} unread={unread} onNavigate={next=>{setGuideOpen(false);go(next);}} onOffer={()=>{setGuideOpen(false);setPhoto('');gated('business-edit',{setup:true});}} onHelp={()=>{setGuideOpen(false);open('help-center');}}/>}
+ <header className="cl-app-header"><div className="header-inner">
+   <button className="icon-btn guide-menu-toggle" aria-label="Open Campus Guide" aria-controls="campus-guide-menu" aria-expanded={guideOpen} onClick={()=>setGuideOpen(!guideOpen)}><Menu size={22}/></button>
+   <button className="brand" aria-label="Campus Loop home" onClick={()=>go('Dashboard')}><Logo/><span className="cl-header-tagline">Campus Services Made Easy</span></button>
    <button className="campus" aria-label={'Campus: '+campusName} onClick={()=>open('campus')}><MapPin size={14}/><span className="campus-full">{campusName}</span><span className="campus-short">DELSU</span><ChevronDown size={12}/></button>
-   <nav aria-label="Main navigation">{['Explore','Housing','Requests','Appointments'].map(p=><button key={p} className={page===p?'current':''} onClick={()=>go(p)}>{p}{p==='Requests' && incoming>0 && <b>{incoming}</b>}</button>)}</nav>
-   <div className="header-actions"><button className="icon-btn" title="Notifications" aria-label={'Notifications'+(unread?' · '+unread+' unread':'')} onClick={()=>go('Notifications')}><Bell size={19}/>{unread>0&&<b className="notification-count">{unread}</b>}</button>
-   <button className="dark account" aria-label={user?'Account menu · '+(user.accountRole || 'Role setup'):'Sign in'} onClick={()=>user?open('account-menu'):open('account')}>{user?user.name.split(' ')[0]:'Sign in'}</button></div>
+   <div className="header-actions">
+     <button className="icon-btn cl-header-notifications" title="Notifications" aria-label={'Notifications'+(unread?' · '+unread+' unread':'')} onClick={()=>go('Notifications')}><Bell size={19}/>{unread>0&&<b className="notification-count">{unread}</b>}</button>
+     <button className="dark account" aria-label={user?'Open your account':'Sign in'} onClick={()=>user?go('Account'):open('account')}>{user?<Avatar name={user.name} src={user.avatarUrl}/>:'Sign in'}</button>
+   </div>
  </div></header>
- <div className="marketplace-layout"><GuideSidebar items={guide.menuItems} activeId={page==='Guide'?guideId:null} onChoose={id=>navigate(guideHref(id))}/><main className="marketplace-content"><PwaPanel user={user}/><PhoneAlerts settings={page==='Notifications'}/><Announcements items={data.announcements}/>
+
+ <div className="cl-app-shell">
+ <aside className="cl-sidebar" aria-label="Campus Loop navigation">
+   <div className="cl-sidebar-group">MENU</div>
+   <button className={'cl-sidebar-btn'+(page==='Dashboard'?' is-active':'')} onClick={()=>go('Dashboard')}><House size={18}/><span>Home</span></button>
+   <button className={'cl-sidebar-btn'+(page==='Explore'?' is-active':'')} onClick={()=>go('Explore')}><Search size={18}/><span>Explore</span></button>
+   <button className={'cl-sidebar-btn'+(page==='Housing'?' is-active':'')} onClick={()=>go('Housing')}><MapPin size={18}/><span>Housing &amp; Roommates</span></button>
+   <button className={'cl-sidebar-btn'+(page==='Requests'?' is-active':'')} onClick={()=>go('Requests')}><Inbox size={18}/><span>Requests</span>{incoming>0&&<span className="cl-sidebar-badge">{incoming}</span>}</button>
+   <button className={'cl-sidebar-btn'+(page==='Appointments'?' is-active':'')} onClick={()=>go('Appointments')}><CalendarCheck size={18}/><span>Appointments</span></button>
+   <button className={'cl-sidebar-btn'+(page==='Saved'?' is-active':'')} onClick={()=>go('Saved')}><Bookmark size={18}/><span>Saved</span></button>
+
+   <div className="cl-sidebar-group">BUSINESS</div>
+   <button className={'cl-sidebar-btn'+(['My listings','Business'].includes(page)?' is-active':'')} onClick={()=>go('My listings')}><Store size={18}/><span>My Business</span></button>
+   {user.accountRole==='provider'&&<button className="cl-sidebar-btn" onClick={()=>{setPhoto('');gated('business-edit',{setup:true});}}><Plus size={18}/><span>Add a service</span></button>}
+
+   <div className="cl-sidebar-group">CAMPUS GUIDE</div>
+   <GuideLinks items={guide.menuItems} activeId={page==='Guide'?guideId:null} onChoose={id=>navigate(guideHref(id))}/>
+
+   <div className="cl-sidebar-group">ACCOUNT</div>
+   <button className={'cl-sidebar-btn'+(page==='Notifications'?' is-active':'')} onClick={()=>go('Notifications')}><Bell size={18}/><span>Notifications</span>{unread>0&&<span className="cl-sidebar-badge">{unread}</span>}</button>
+   <button className={'cl-sidebar-btn'+(page==='Account'?' is-active':'')} onClick={()=>go('Account')}><User size={18}/><span>Account</span></button>
+   <button className="cl-sidebar-btn" onClick={()=>open('help-center')}><HelpCircle size={18}/><span>Help &amp; Support</span></button>
+ </aside>
+
+ <main className="cl-main-canvas">
+ {page!=='Account'&&<PwaPanel user={user}/>}
+ {page==='Notifications'&&<PhoneAlerts settings={true}/>}
+ {page!=='Dashboard'&&<Announcements items={data.announcements}/>}
  {error&&!modal&&<p className="error" role="alert">{error}</p>}
  {offline&&<p className="notice">Connection lost. Reconnect to load current activity.</p>}
+
  {page==='Explore' && <>
    <MarketplaceHero onRequest={()=>request()} onOffer={()=>gated('business-edit',{setup:true})}/>
-   <ContentPlacements ads={data.ads} placement="main"/><CompactCategories records={records} categories={categories} category={category} onChoose={choose}/>
+   <div className="explore-discovery"><label className="explore-search"><Search size={21}/><input aria-label="Search campus services" value={query} onChange={e=>setQuery(e.target.value)} placeholder="What service are you looking for?"/></label><button className="explore-search-action" onClick={()=>document.getElementById('results')?.scrollIntoView({behavior:'smooth',block:'start'})}>Search <ArrowRight size={18}/></button></div>
+   <CompactCategories records={records} categories={categories} category={category} onChoose={choose}/>
    <div className="living-entry"><button className="secondary" onClick={()=>go('Housing')}>Browse housing</button><button className="secondary" onClick={()=>{go('Housing');requestAnimationFrame(()=>document.getElementById('roommates')?.scrollIntoView({block:'start'}));}}>Find a roommate</button></div>
    {category==='Food & Cooking'&&<section className="commerce-entry"><h2>Food &amp; Cooking</h2><div className="row-actions"><button className="dark" onClick={()=>gated('request',{category:'Food & Cooking'})}>Request a cook</button><button className="secondary" onClick={()=>{setFoodPath('menu');setQuery('');document.getElementById('results')?.scrollIntoView();}}>Order food</button></div></section>}
    {category==='Delivery'&&<section className="commerce-entry"><h2>Delivery around Abraka</h2><p>Collect food or purchases from anywhere. Delivery fees are quoted separately.</p><button className="dark" onClick={()=>gated('delivery-request')}>Request delivery</button></section>}
-   <ExploreHelp onOpen={tab=>open('help-center',{tab})}/>
-   <section id="results"><div className="section-head results-head"><div><h2>{records.find(c=>c.value===category)?.name || category || 'Services near you'}</h2><p>Explore providers around DELSU Abraka.</p></div><label className="search"><Search size={18}/><input aria-label="Search providers" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search a name or service"/></label></div>
+   <section id="results"><div className="section-head results-head"><div><h2>{records.find(c=>c.value===category)?.name || category || 'Services near you'}</h2><p>{visible.length} {visible.length===1?'listing':'listings'} around DELSU Abraka.</p></div><div className="filters"><select aria-label="Filter by area" value={areaFilter} onChange={e=>setAreaFilter(e.target.value)}><option value="">All Abraka areas</option>{serviceAreas.map(area=><option key={area} value={area}>{area}</option>)}</select><select aria-label="Filter by appointment type" value={modeFilter} onChange={e=>setModeFilter(e.target.value)}><option value="">Any visit type</option>{appointmentTypes.map(mode=><option key={mode} value={mode}>{mode}</option>)}</select>{(category||query||areaFilter||modeFilter||foodPath!=='all')&&<button type="button" className="text-btn" onClick={()=>{setCategory('');setQuery('');setAreaFilter('');setModeFilter('');setFoodPath('all');}}>Reset filters</button>}</div></div>
    {cards(visible)}</section>
+   <ContentPlacements ads={data.ads} placement="main"/>
+   <ExploreHelp onOpen={tab=>open('help-center',{tab})}/>
    <section className="provider-banner"><div><h2>Offer your skills on campus.</h2><p>Create a business page, add your services, and reply to requests.</p></div><button className="dark" onClick={()=>{setPhoto('');gated('business-edit',{setup:true});}}>Offer a service <ArrowUpRight size={17}/></button></section>
  </>}
+
  {page==='Guide'&&<ContentPlacements ads={data.ads} placement="guide"/>}
  {page==='Guide'&&<CampusGuide guide={guide} id={guideId} listings={listings} onListing={profile}/>}
+
  {page==='Housing' && <>
    <section className="housing-hero"><div><div className="hero-campus"><span/> DELSU ABRAKA</div><h1>Find your<br/>campus room.</h1><p>Compare rent, fees and move in costs. Chat with the landlord or agent and arrange a viewing.</p><button className="dark" onClick={()=>request()}><Plus size={18}/> Post a housing request</button></div><img src="/images/housing.webp" alt="A bright student studio with a bed"/></section>
    <section><div className="section-head results-head"><div><h2>Rooms to explore</h2><p>See the full cost before requesting a viewing.</p></div><div className="filters"><select aria-label="Filter by property type" value={housingType} onChange={e=>setHousingType(e.target.value)}><option value="">Any room type</option>{propertyTypes.map(type=><option key={type}>{type}</option>)}</select><label className="search"><Search size={18}/><input aria-label="Search housing" placeholder="Room type or area" value={query} onChange={e=>setQuery(e.target.value)}/></label><label className="search budget"><span>₦</span><input type="number" min="0" aria-label="Maximum move in cost" placeholder="Max budget" value={housingBudget} onChange={e=>setHousingBudget(e.target.value)}/></label></div></div>{cards(visible)}</section>
- <section className="workspace"><div className="section-head"><div><h2>{ownHousing.length?'Your housing listings':'Have a room to list?'}</h2></div><button className="secondary" onClick={()=>{setPhoto('');gated('edit',{initialCategory:'Housing'});}}><Plus size={18}/> Add housing listing</button></div>{ownHousing.map(manageListing)}</section>
- <Roommates data={data} busy={busy} send={send} error={error} setError={setError} onSignIn={()=>open('account',{signup:true})}/>
+   <section className="workspace"><div className="section-head"><div><h2>{ownHousing.length?'Your housing listings':'Have a room to list?'}</h2></div><button className="secondary" onClick={()=>{setPhoto('');gated('edit',{initialCategory:'Housing'});}}><Plus size={18}/> Add housing listing</button></div>{ownHousing.map(manageListing)}</section>
+   <Roommates data={data} busy={busy} send={send} error={error} setError={setError} onSignIn={()=>open('account',{signup:true})}/>
  </>}
- {page==='Dashboard'&&user&&<AccountDashboard user={user} campus={campusName} requests={requests} listings={mine} unfinishedBusiness={unfinishedBusiness} savedCount={data.savedListingIds?.length || 0} onRequest={()=>request()} onCreate={()=>gated('business-edit',{setup:true})} onManage={()=>go('My listings')} onRequests={()=>{go('Requests');setRequestTab(user.accountRole==='provider'?'Incoming':'Mine');}} onBrowse={()=>go('Explore')} onSaved={()=>go('Saved')} onAppointments={()=>go('Appointments')} onHelp={()=>open('help-center')} onEditProfile={()=>open('edit-profile')} onSetup={()=>open('role-setup')} onOpen={viewRequest}/>}
- {page==='Notifications'&&user&&<><Notifications notifications={data.notifications || []} unreadCount={unread} busy={busy} onOpen={openNotification} onRead={n=>send('notifications/'+n.id+'/read',{})} onReadAll={()=>send('notifications/read-all',{})}/></>}
+
+ {page==='Dashboard'&&user&&<AccountDashboard user={user} campus={campusName} requests={requests} listings={mine} allListings={listings} businesses={ownBusinesses} categories={categories} announcements={data.announcements || []} unfinishedBusiness={unfinishedBusiness} savedCount={data.savedListingIds?.length || 0} ratings={ratings} onRequest={()=>request()} onCreate={()=>gated('business-edit',{setup:true})} onManage={()=>go('My listings')} onRequests={()=>{go('Requests');setRequestTab(user.accountRole==='provider'?'Incoming':'Mine');}} onBrowse={()=>go('Explore')} onSearch={q=>{setQuery(q);setCategory('');setFoodPath('all');setAreaFilter('');setModeFilter('');go('Explore');}} onCategory={cat=>choose(cat)} onOpenListing={profile} onSaved={()=>go('Saved')} onAppointments={()=>go('Appointments')} onHelp={()=>open('help-center')} onMessages={()=>go('Requests')} onEditProfile={()=>open('edit-profile')} onSetup={()=>open('role-setup')} onOpen={viewRequest}/>}
+
+ {page==='Notifications'&&user&&<Notifications notifications={data.notifications || []} unreadCount={unread} busy={busy} onOpen={openNotification} onRead={n=>send('notifications/'+n.id+'/read',{})} onReadAll={()=>send('notifications/read-all',{})}/>}
+
  {page==='Appointments'&&<Appointments key={user.id} requests={requests} user={user} onOpen={viewRequest} busy={busy} onSave={reminders=>send('appointment-reminders',{reminders},()=>setToast('Reminder settings saved'))}/>}
+
  {page==='Requests'&&user&&<section className="workspace"><div className="section-head"><div><h1>{requestTab==='Mine'?'My Requests':'Incoming Requests'}</h1><p>{requestTab==='Mine'?'Track replies, compare offers and review your bookings.':'Matching requests for your available listings.'}</p></div><button className="dark" onClick={()=>request()}><Plus size={18}/> New request</button></div><div className="tabs">{['Mine','Incoming'].map(tab=><button key={tab} className={tab===requestTab?'selected':''} onClick={()=>setRequestTab(tab)}>{tab==='Mine'?'My Requests':'Incoming Requests'}{tab==='Incoming'&&incoming>0?' · '+incoming:''}</button>)}</div><RequestList key={user.id+'-'+requestTab} requests={requests} user={user} tab={requestTab} listings={listings} onOpen={viewRequest} onArchive={archiveRequest} busy={busy} onClear={after=>send('request-history/clear',{tab:requestTab},r=>{after();setToast(r.count?'Finished history cleared':'No finished requests to clear');})}/></section>}
- {page==='My listings' && user && <section className="workspace"><div className="section-head"><div><h1>{user.accountRole==='provider'?'My listings':'Your housing listings'}</h1><p>{user.accountRole==='provider'?'Manage your service listings.':'Manage the rooms you listed.'}</p></div><button className="dark" onClick={()=>{setPhoto('');gated('edit',{initialCategory:user.accountRole==='provider'?undefined:'Housing'});}}><Plus size={18}/> {user.accountRole==='provider'?'Add listing':'Add housing listing'}</button></div>
- {user.accountRole==='provider'&&<section className="business-manager"><div className="section-head"><div><h2>My businesses</h2><p>One page for each business. Separate listings for each service.</p></div><button className="secondary" onClick={()=>gated('business-edit')}>Create a business</button></div>{ownBusinesses.map(b=><article className="request-card manage" key={b.id}><div><h3>{b.name}</h3><p>{mine.filter(l=>l.businessId===b.id).length} services · {b.areas.join(', ')}</p></div><div className="row-actions">{!ownServices.some(l=>l.businessId===b.id)&&<button className="dark" onClick={()=>addBusinessService(b,true)}>Add first service</button>}<button className="secondary" onClick={()=>viewBusiness(b.id)}>Manage business</button></div></article>)}</section>}
- {user.accountRole==='provider'?ownServices.map(manageListing):ownHousing.map(manageListing)}
- {!(user.accountRole==='provider'?ownServices:ownHousing).length&&<div className="empty"><Store/><h3>No listings yet</h3><p>Create a listing to start receiving requests.</p></div>}
- {user&&!user.googleConnected&&<GoogleSignIn link onError={setError} onCredential={credential=>send('account/google',{credential,link:true},()=>setToast('Google account connected'))}/>}
- <button className="secondary" onClick={()=>signOut()}>Sign out</button></section>}
- {page==='Saved'&&<section><div className="section-head"><div><h1>Saved listings</h1><p>Keep your favourites together.</p></div></div>{listings.some(l=>data.savedListingIds?.includes(l.id)&&l.available)?cards(listings.filter(l=>data.savedListingIds?.includes(l.id)&&l.available)):<p className="muted">Listings you save will appear here when available.</p>}</section>}
- {page==='Business'&&selectedBusiness&&<BusinessPage business={selectedBusiness} listings={listings} user={user} busy={busy} onProfile={profile} onEdit={()=>gated('business-edit',{business:selectedBusiness.id})} onAdd={()=>addBusinessService({...selectedBusiness,category:selectedBusiness.category || ownServices.find(l=>l.businessId===selectedBusiness.id)?.category},!ownServices.some(l=>l.businessId===selectedBusiness.id))} onLink={()=>gated('link-listing',{business:selectedBusiness.id})} onGallery={()=>setGallery({...selectedBusiness,title:selectedBusiness.name,entityType:'business'})} onCover={()=>setMedia({url:coverPhotoUrl(selectedBusiness),title:selectedBusiness.name+' cover photo'})}/>}
+
+ {page==='My listings'&&user&&<MyBusinessPage user={user} ownBusinesses={ownBusinesses} ownServices={ownServices} busy={busy} onCreateBusiness={()=>gated('business-edit')} onAddService={addBusinessService} onViewBusiness={viewBusiness} onEditListing={l=>{setPhoto(l.image);gated('edit',{listing:l.id});}} onToggleAvailability={l=>send('listings/'+l.id+'/availability',{available:!l.available})} onSetupRole={()=>open('role-setup',{requiredRole:'provider'})} onSwitchToProvider={()=>open('account-switcher',{requiredRole:'provider'})} onLinkGoogle={credential=>send('account/google',{credential,link:true},()=>setToast('Google account connected'))} onError={setError}/>}
+
+ {page==='Account'&&user&&<AccountPage user={user} campusName={campusName} unread={unread} savedCount={data.savedListingIds?.length || 0} busy={busy} onEditProfile={()=>open('edit-profile')} onSwitchAccount={()=>open('account-switcher')} onRoleSetup={()=>open('role-setup')} onAppointments={()=>go('Appointments')} onSaved={()=>go('Saved')} onNotifications={()=>go('Notifications')} onHousing={()=>go('Housing')} onBusiness={()=>go('My listings')} onHelp={()=>open('help-center')} onLinkGoogle={credential=>send('account/google',{credential,link:true},()=>setToast('Google account connected'))} onError={setError} onSignOut={()=>signOut()}/>}
+
+ {page==='Saved'&&<section className="workspace"><div className="section-head"><div><h1>Saved listings</h1><p>Keep your favourites together.</p></div></div>{listings.some(l=>data.savedListingIds?.includes(l.id)&&l.available)?cards(listings.filter(l=>data.savedListingIds?.includes(l.id)&&l.available)):<div className="empty"><Bookmark size={24}/><h3>No saved listings yet</h3><p>Tap Save listing on any service or room you want to revisit.</p><button className="secondary" onClick={()=>go('Explore')}>Explore services <ArrowRight size={16}/></button></div>}</section>}
+
+ {page==='Business'&&selectedBusiness&&<BusinessPage business={selectedBusiness} listings={listings} user={user} busy={busy} ratings={ratings} onProfile={profile} onEdit={()=>gated('business-edit',{business:selectedBusiness.id})} onAdd={()=>addBusinessService({...selectedBusiness,category:selectedBusiness.category || ownServices.find(l=>l.businessId===selectedBusiness.id)?.category},!ownServices.some(l=>l.businessId===selectedBusiness.id))} onLink={()=>gated('link-listing',{business:selectedBusiness.id})} onGallery={()=>setGallery({...selectedBusiness,title:selectedBusiness.name,entityType:'business'})} onCover={()=>setMedia({url:coverPhotoUrl(selectedBusiness),title:selectedBusiness.name+' cover photo'})}/>}
  </main></div>
+
+ {user&&<nav className="campus-mobile-tabs" aria-label="Mobile app navigation">
+  <button className={page==='Dashboard'?'selected':''} onClick={()=>go('Dashboard')}><House size={20}/><span>Home</span></button>
+  <button className={page==='Explore'?'selected':''} onClick={()=>go('Explore')}><Search size={20}/><span>Explore</span></button>
+  <button className={['My listings','Business'].includes(page)?'selected':''} onClick={()=>go('My listings')}><Store size={20}/><span>My Business</span></button>
+  <button className={page==='Requests'?'selected':''} onClick={()=>go('Requests')}><BookOpen size={20}/><span>Requests</span>{incoming>0&&<b>{incoming}</b>}</button>
+  <button className={page==='Account'?'selected':''} onClick={()=>go('Account')}><Avatar name={user.name} src={user.avatarUrl}/><span>Account</span></button>
+ </nav>}
+
+ {user?.accountRole==='provider'&&<ProviderSetupAssistant user={user} businesses={ownBusinesses} listings={ownServices} onCreateBusiness={()=>gated('business-edit')} onAddService={addBusinessService} onManage={()=>go('My listings')}/>}
  {media&&<MediaViewer {...media} onClose={()=>setMedia(null)}/>}
  {gallery&&<Gallery listing={gallery} videoFirst={gallery.videoFirst} onClose={()=>setGallery(null)}/>}
  <footer><Logo/><span>DELSU Abraka</span><button onClick={()=>{setPhoto('');gated('business-edit',{setup:true});}}>Offer a service <ArrowUpRight size={15}/></button></footer>
- <div className="mobile-nav" aria-label="Mobile navigation">{[['Explore',Search],['Housing',House],['Requests',MessageCircle],['Notifications',Bell],['Dashboard',Store]].map(([p,Icon])=><button key={p} className={page===p?'current':''} onClick={()=>go(p)}><Icon size={19}/>{p==='Dashboard'?'Account':p==='Notifications'?'Alerts':p}{p==='Notifications'&&unread>0?<b aria-label={unread+' unread notifications'}>{unread}</b>:p==='Requests'&&incoming>0?<b>{incoming}</b>:null}</button>)}</div>
+
  {toast&&<div className="toast" role="status"><Check size={18}/>{toast}</div>}
- {modal && <div className="overlay" style={{display:authPrompt?'none':undefined}} onClick={e=>{if(e.target===e.currentTarget)close();}}><div key={modal.firstService||modal.type==='service-published'?modal.type:undefined} className="dialog" role="dialog" aria-modal="true" aria-label="Campus Loop form">
+ {modal && <div className="overlay" style={{display:authPrompt?'none':undefined}} onClick={e=>{if(e.target===e.currentTarget)close();}}><div key={modal.firstService||modal.type==='service-published'?modal.type:undefined} className={'dialog'+(modal.type==='chat'?' dialog-chat':['profile','edit','business-edit','request-detail','quote','request','food-order','delivery-request','help-center'].includes(modal.type)?' dialog-wide':'')} role="dialog" aria-modal="true" aria-label="Campus Loop form">
  <button className="icon-btn close" onClick={close} aria-label="Close"><X size={22}/></button>
  {error&&<p className="error" role="alert">{error}</p>}
  {modal.type==='campus'&&<><h2>Your campus</h2>{data.campuses.map(c=><p key={c.id} className="campus-row"><MapPin size={17}/>{c.name}{c.name===campusName&&<Check size={17}/>}</p>)}</>}
@@ -295,15 +349,16 @@ function App(){
  {modal.type==='food-order'&&listing&&<FoodOrderForm listing={listing} busy={busy} onSend={b=>send('requests',b,r=>{navigate('/app/requests');open('request-detail',{request:r.id});})}/>}
  {modal.type==='delivery-request'&&<DeliveryRequest target={listing} order={requests.find(r=>r.id===modal.order)} busy={busy} onSend={b=>send('requests',b,r=>{navigate('/app/requests');open('request-detail',{request:r.id});})}/>}
  {modal.type==='request'&&<RequestForm categoryRecords={records} accountRole={user?.accountRole} listings={listings} target={modal.target} initialCategory={modal.category} busy={busy} onSend={b=>send('requests',b,()=>{close();go('Requests');setRequestTab('Mine');setToast('Request sent');})}/>}
- {modal.type==='edit-profile'&&user&&<ProfilePhoto user={user} busy={busy} onError={setError} onSave={image=>send('profile-photo',{image},()=>{open('account-menu');setToast(image?'Profile photo saved':'Profile photo removed');})}/>}
+ {modal.type==='edit-profile'&&user&&<ProfilePhoto user={user} busy={busy} onError={setError} onSave={image=>send('profile-photo',{image},()=>{close();setToast(image?'Profile photo saved':'Profile photo removed');})}/>}
  {modal.type==='help-center'&&user&&<HelpCenter key={user.id+':'+(modal.tab || 'faq')} initialTab={modal.tab} busy={busy} onSend={send}/>}
- {modal.type==='account-menu'&&user&&<><h2>Your account</h2><div className="account-avatar-row"><Avatar name={user.name} src={user.avatarUrl}/><strong>{user.name}</strong></div><span className="account-role-label">{user.accountRole?user.accountRole+' account':'Account role needs setup'}</span>{user.roleStatus==='inferred'&&<p className="muted">Role recognised from your existing service activity. Your stored account has not been migrated.</p>}<div className="account-menu-actions"><button className="secondary" onClick={()=>open('help-center')}>Help and feedback</button><button className="secondary" onClick={()=>{close();go('Appointments');}}>Appointments</button><button className="secondary" onClick={()=>open('edit-profile')}>Edit profile</button><button className="secondary" onClick={()=>open('account-switcher')}>Switch account</button><button className="secondary" onClick={()=>{close();go('Saved');}}>Saved listings</button><button className="secondary" onClick={()=>{close();go('Notifications');}}>Notifications{unread?' · '+unread+' unread':''}</button><button className="dark" onClick={()=>{close();go('Dashboard');}}>Open dashboard</button>{user.accountRole==='provider'&&<button className="secondary" onClick={()=>{close();go('My listings');}}>My listings</button>}{!user.accountRole&&<button className="secondary" onClick={()=>open('role-setup')}>Set up separate roles</button>}<button className="secondary" onClick={()=>signOut()}>Sign out</button></div></>}
+ {modal.type==='account-settings'&&user&&<><h2>Account Settings</h2><p className="muted">Manage your profile, security and notifications.</p><div className="cl-settings-options"><button onClick={()=>open('edit-profile')}><span><strong>Profile photo</strong><small>Update the photo shown on your account</small></span><ArrowRight size={18}/></button><button onClick={()=>{close();go('Notifications');}}><span><strong>Notifications</strong><small>Review alerts and notification preferences</small></span><ArrowRight size={18}/></button><button onClick={()=>open('account-switcher')}><span><strong>Account access</strong><small>Switch between your available accounts</small></span><ArrowRight size={18}/></button><button onClick={()=>open('help-center')}><span><strong>Help and support</strong><small>Get assistance with Campus Loop</small></span><ArrowRight size={18}/></button></div></>}
+ {modal.type==='account-menu'&&user&&<><h2>Your account</h2><div className="account-avatar-row"><Avatar name={user.name} src={user.avatarUrl}/><strong>{user.name}</strong></div><span className="account-role-label">{user.accountRole?user.accountRole+' account':'Account role needs setup'}</span>{user.roleStatus==='inferred'&&<p className="muted">Role recognised from your existing service activity. Your stored account has not been migrated.</p>}<div className="account-menu-actions"><button className="secondary" onClick={()=>open('account-settings')}>Account settings</button><button className="secondary" onClick={()=>open('help-center')}>Help and feedback</button><button className="secondary" onClick={()=>{close();go('Appointments');}}>Appointments</button><button className="secondary" onClick={()=>open('edit-profile')}>Edit profile</button><button className="secondary" onClick={()=>open('account-switcher')}>Switch account</button><button className="secondary" onClick={()=>{close();go('Saved');}}>Saved listings</button><button className="secondary" onClick={()=>{close();go('Notifications');}}>Notifications{unread?' · '+unread+' unread':''}</button><button className="dark" onClick={()=>{close();go('Account');}}>Open account hub</button>{user.accountRole==='provider'&&<button className="secondary" onClick={()=>{close();go('My listings');}}>My Business</button>}{!user.accountRole&&<button className="secondary" onClick={()=>open('role-setup')}>Set up separate roles</button>}<button className="secondary" onClick={()=>signOut()}>Sign out</button></div></>}
  {modal.type==='switch-account'&&<><h2>Use a {modal.requiredRole} account</h2><p>You’re signed in with a {user?.accountRole} account. To {modal.requiredRole==='provider'?'offer services':'request services'}, sign in to or create a separate {modal.requiredRole} account.</p><p className="muted">Your current account and its history will stay available. We’ll return you to this action after sign-in.</p><button className="dark" disabled={busy} onClick={()=>open('account-switcher',{requiredRole:modal.requiredRole,next:modal.next})}>Choose {modal.requiredRole} account</button></>}
  {modal.type==='account-switcher'&&user&&<AccountSwitcher user={user} accounts={data.linkedAccounts || []} requiredRole={modal.requiredRole} busy={busy} onSend={send} onSwitch={switchTo} onError={setError} onSetup={()=>open('role-setup')}/>}
  {modal.type==='role-setup'&&user&&<AccountRoleSetup user={user} requiredRole={modal.requiredRole} busy={busy} onSend={send} onSuccess={finishAuth}/>}
  {modal.type==='service-published'&&<><h2>Your service is live</h2><p>Students can now find and request your service.</p><div className="row-actions"><button className="dark" onClick={()=>open('profile',{listing:modal.listing})}>View listing</button><button className="secondary" onClick={()=>addBusinessService({id:modal.business,category:modal.initialCategory})}>Add another service</button></div></>}
  {modal.type==='edit'&&<EditForm categoryRecords={records} accountRole={user?.accountRole} listing={listing?{...listing,available:listing.storedAvailable ?? listing.available}:listing} businesses={ownBusinesses} initialBusinessId={modal.business} firstService={modal.firstService} initialCategory={modal.initialCategory} photo={photo} setPhoto={setPhoto} error={setError} busy={busy} onSend={b=>send('listings',b,r=>{if(modal.firstService){open('service-published',{listing:r.id,business:b.businessId,initialCategory:b.category});return;}close();if(b.category==='Housing')go('Housing');else if(b.businessId)viewBusiness(b.businessId);else go('My listings');setToast('Listing saved');})}/>}
- {modal.type==='request-detail'&&activeRequest&&user&&<RequestDetail request={activeRequest} user={user} listings={listings} busy={busy} focusOffer={modal.focusOffer} onArchive={archiveRequest} requests={requests} onDelivery={r=>gated('delivery-request',{order:r.id})} onOpen={viewRequest} onOrderResponse={decision=>send('requests/'+activeRequest.id+'/order-response',{decision},()=>setToast('Order '+(decision==='accept'?'accepted':'declined')))} onCancel={()=>send('requests/'+activeRequest.id+'/cancel',{},()=>setToast('Request cancelled'))} onResend={appointment=>send('requests/'+activeRequest.id+'/resend',{appointment},r=>{navigate('/app/requests/'+r.id);setRequestTab('Mine');open('request-detail',{request:r.id});setToast('Request sent again');})} onAction={(action,body,after)=>send('requests/'+activeRequest.id+'/'+action,body,()=>{after?.();setToast('Changes saved');})} onBrowse={()=>{close();go(activeRequest.category==='Housing'?'Housing':'Explore');if(activeRequest.category!=='Housing')setCategory(activeRequest.category);}} onComplete={()=>send('requests/'+activeRequest.id+'/complete',{},()=>setToast(activeRequest.kind==='food-order'?'Order received':'Service completed'))} onReview={review=>send('requests/'+activeRequest.id+'/review',review,()=>setToast('Review published'))} onAcceptBudget={body=>send('requests/'+activeRequest.id+'/offer',body,()=>setToast('Budget accepted. Waiting for the customer to confirm.'))} onQuote={()=>gated('quote',{request:activeRequest.id})} onChat={o=>open('chat',{request:activeRequest.id,offer:o.id})} onProfile={profile} onDecline={()=>send('requests/'+activeRequest.id+'/dismiss',{},()=>{close();setToast('Request declined');})}/>}
+  {modal.type==='request-detail'&&activeRequest&&user&&<RequestDetail request={activeRequest} user={user} listings={listings} busy={busy} focusOffer={modal.focusOffer} onArchive={archiveRequest} requests={requests} onDelivery={r=>gated('delivery-request',{order:r.id})} onOpen={viewRequest} onOrderResponse={decision=>send('requests/'+activeRequest.id+'/order-response',{decision},()=>setToast('Order '+(decision==='accept'?'accepted':'declined')))} onCancel={()=>send('requests/'+activeRequest.id+'/cancel',{},()=>setToast('Request cancelled'))} onResend={appointment=>send('requests/'+activeRequest.id+'/resend',{appointment},r=>{navigate('/app/requests/'+r.id);setRequestTab('Mine');open('request-detail',{request:r.id});setToast('Request sent again');})} onAction={(action,body,after)=>send('requests/'+activeRequest.id+'/'+action,body,()=>{after?.();setToast('Changes saved');})} onBrowse={()=>{close();go(activeRequest.category==='Housing'?'Housing':'Explore');if(activeRequest.category!=='Housing')setCategory(activeRequest.category);}} onComplete={()=>send('requests/'+activeRequest.id+'/complete',{},()=>setToast(activeRequest.kind==='food-order'?'Order received':'Service completed'))} onReview={review=>send('requests/'+activeRequest.id+'/review',review,()=>{invalidateListingRating(activeRequest.booking?.listing);setToast('Review published');})} onAcceptBudget={body=>send('requests/'+activeRequest.id+'/offer',body,()=>setToast('Budget accepted. Waiting for the customer to confirm.'))} onQuote={()=>gated('quote',{request:activeRequest.id})} onChat={o=>open('chat',{request:activeRequest.id,offer:o.id})} onProfile={profile} onDecline={()=>send('requests/'+activeRequest.id+'/dismiss',{},()=>{close();setToast('Request declined');})}/>}
  {modal.type==='quote'&&activeRequest&&<OfferForm request={activeRequest} listings={mine.filter(l=>activeRequest.options?.includes(l.id))} busy={busy} onSend={b=>send('requests/'+activeRequest.id+'/offer',b,()=>{open('request-detail',{request:activeRequest.id});setToast('Offer sent');})}/>}
  {modal.type==='chat'&&activeRequest&&activeOffer&&<><button className="text-btn" onClick={()=>open('request-detail',{request:activeRequest.id,focusOffer:activeOffer.id})}>← Back to request</button><div className="account-avatar-row"><Avatar name={isStudent?(listings.find(l=>l.id===activeOffer.listing)?.title || 'Provider'):activeRequest.student} src={isStudent?listings.find(l=>l.id===activeOffer.listing)?.providerAvatarUrl:activeRequest.customerAvatarUrl}/><h2>{isStudent?(listings.find(l=>l.id===activeOffer.listing)?.title || 'Provider'):activeRequest.student}</h2></div><p className="muted">{activeRequest.category} · {activeRequest.mode}</p>{!accepted&&<div className="terms"><strong>{naira(activeOffer.terms.price)} · {activeOffer.terms.time}</strong><OfferTerms terms={activeOffer.terms}/></div>}
  {isStudent&&activeRequest.status==='Open'&&<button className="dark" disabled={busy} onClick={()=>send('requests/'+activeRequest.id+'/offers/'+activeOffer.id+'/confirm',{revision:activeOffer.revision},()=>setToast(viewing?'Viewing confirmed':'Booking confirmed'))}>{viewing?'Confirm viewing':activeRequest.category==='Transport'?'Confirm ride':'Confirm booking'} <Check size={17}/></button>}
@@ -315,30 +370,5 @@ function App(){
  {authPrompt&&<div className="overlay auth-overlay"><div className="dialog" role="dialog" aria-modal="true" aria-label="Sign in to continue"><button className="icon-btn close" aria-label="Return to draft" onClick={()=>{setAuthPrompt(false);setError('');}}>×</button>{error&&<p className="error" role="alert">{error}</p>}<AccountForm requiredRole={requiredFor(modal?.type,modal)} campuses={data.campuses} busy={busy} onSend={send} onError={setError} onSuccess={finishAuth}/></div></div>}
  </>;
 }
-function Field({label,...props}){return <label>{label}<input {...props}/></label>;}
-function Submit({busy,children}){return <button className="dark" disabled={busy}>{busy?'Saving…':children}<ArrowRight size={16}/></button>;}
-function RequestForm({categoryRecords=defaultCategories,accountRole,target,initialCategory,busy,onSend,listings}){
- const [category,setCategory]=useState(categoryRecords.find(c=>c.visible!==false&&c.value===initialCategory)?.value || categoryRecords.find(c=>c.visible!==false&&(accountRole==='customer'||c.value==='Housing'))?.value || '');
- const [type,setType]=useState(target?serviceName(target):'');
- const [rooms,setRooms]=useState(target?.propertyType?[target.propertyType]:[]),[space,setSpace]=useState(''),[areas,setAreas]=useState([]);
- const types=[...new Set([...Object.keys(servicePresets[category] || {}),...listings.filter(l=>(l.category===category||l.categoryId===categoryRecords.find(c=>c.value===category)?.id)&&l.available).map(serviceName).filter(Boolean)])];
- const modes=target?.modes || (category==='Housing'?['Viewing']:appointmentTypes);
- const [visit,setVisit]=useState(target?.modes?.[0] || ''),[serviceLocation,setServiceLocation]=useState(null);
- const mode=category==='Housing'?'Viewing':visit;
 
- if(category==='Food & Cooking')return <><button className="text-btn" onClick={()=>setCategory('Nails')}>← Other services</button><CookingRequest target={target} busy={busy} onSend={onSend}/></>;
- if(category==='Delivery')return <DeliveryRequest target={target} busy={busy} onSend={onSend}/>;
- if(category==='Transport')return <TransportRequest target={target} busy={busy} onSend={onSend} onBack={target?undefined:()=>setCategory('Nails')}/>;
- return <><h2>{target?'Request '+target.title:category==='Housing'?'Post a housing request':'Request a service'}</h2><p className="muted">{target?'Send your request directly to this provider.':'Available providers in your category will see your request.'}</p><form onSubmit={e=>{e.preventDefault();const fields=formData(e);onSend({...fields,category,serviceType:category==='Housing'?'':type,target:target?.id,propertyTypes:category==='Housing'?rooms:[],serviceLocation:allowsServiceLocation(category,mode)?serviceLocation:null,cleaning:category==='Cleaning'?{propertyType:space,areas,workAreas:fields.workAreas}:undefined});}}>
- {!target&&<label>Category<select aria-label="Category" value={category} onChange={e=>{setCategory(e.target.value);setType('');setVisit('');setServiceLocation(null);setRooms([]);setSpace('');setAreas([]);}}>{categoryRecords.filter(c=>c.visible!==false&&(accountRole==='customer'||c.value==='Housing')).map(c=><option key={c.id} value={c.value}>{c.name}</option>)}</select></label>}
- {category!=='Housing'&&(target?<p className="muted">{serviceName(target)}</p>:<label>Service type (optional)<select aria-label="Requested service type" value={type} onChange={e=>setType(e.target.value)}><option value="">Any service type</option>{types.map(t=><option key={t}>{t}</option>)}</select></label>)}
- {category==='Housing'&&!target&&<Choices legend="Room types you would consider" options={propertyTypes.filter(type=>type!=='Self contained room'&&type!=='Flat')} value={rooms} onChange={setRooms} multiple/>}{rooms.includes('Bedsitter / Self contain')&&category==='Housing'&&<p className="muted">One main room for sleeping and living. Check each listing for private or shared facilities.</p>}
- {category==='Cleaning'&&<><Choices legend="Property type" options={target?.cleaningPropertyTypes?.length?target.cleaningPropertyTypes:cleaningPropertyTypes} value={space} onChange={type=>{setSpace(type);setAreas([]);}}/>
- <Choices legend="Areas to clean" options={cleaningAreas.filter(area=>!['Office','Shop'].includes(space)||!['Bedroom','Kitchenette','Living area','Oven'].includes(area))} value={areas} onChange={setAreas} multiple/>
- <Field label={['Office','Shop'].includes(space)?'Number of work areas (optional)':'Number of rooms or areas (optional)'} name="workAreas" type="number" min="1" max="500"/></>}
- <label>{category==='Housing'?'What kind of room do you need?':'What do you need?'}<textarea name="details" maxLength={1000} placeholder={category==='Housing'?'Room type, area and must haves':'Describe the service you need'} required/></label>
- <label>Appointment type<select aria-label="Appointment type" name="mode" value={mode} onChange={e=>setVisit(e.target.value)}>{!target&&category!=='Housing'&&<option value="">Any visit type</option>}{modes.map(m=><option key={m}>{m}</option>)}</select></label>
- {allowsServiceLocation(category,mode)&&<ServiceLocation value={serviceLocation} onChange={setServiceLocation}/>}
- <AppointmentPicker/><Field label="Budget in naira (optional)" name="budget" type="number" min="0"/><Submit busy={busy}>Send request</Submit></form></>;
-}
 createRoot(document.getElementById('root')).render(location.pathname==='/admin'||location.pathname.startsWith('/admin/')?<React.Suspense fallback={<p>Opening private admin…</p>}><AdminApp/></React.Suspense>:<App/>);

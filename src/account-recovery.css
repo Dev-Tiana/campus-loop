@@ -1,0 +1,30 @@
+.account-recovery{min-width:0}
+.account-recovery>.eyebrow{display:block;margin:14px 0 8px}
+.account-recovery>p{font-size:14px;line-height:1.6;margin:12px 0;overflow-wrap:anywhere}
+.account-recovery .google-signin{margin-top:16px}
+.account-recovery .signin-divider{display:none}
+.recovery-account{
+  padding:16px;
+  border:1px solid #d8c4fb;
+  background:var(--cl-lavender);
+  border-radius:14px;
+  margin:16px 0;
+  overflow-wrap:anywhere;
+}
+.recovery-account>span,.recovery-account>small{font-size:12.5px;color:var(--cl-muted);line-height:1.5}
+.recovery-account h3{font-size:20px;margin:6px 0}
+.recovery-account p{font-size:14px;text-transform:capitalize;margin:6px 0}
+.recovery-confirm{width:100%;min-height:48px}
+.recovery-back,.account-recovery-link{
+  display:block;
+  text-align:center;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  padding:10px 4px;
+  min-height:44px;
+  color:var(--cl-purple);
+  font-weight:700;
+  white-space:normal;
+}
+.recovery-help{font-size:13px!important;color:var(--cl-muted);background:var(--cl-bg);border:1px solid var(--cl-border);border-radius:11px;padding:12px}
+.account-recovery .text-btn{max-width:100%;white-space:normal;line-height:1.45}

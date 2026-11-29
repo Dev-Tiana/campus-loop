@@ -8,3 +8,7 @@ outputs/
 node_modules
 *.json.photos/
 .campusloop-data.json.photos/
+bun.lock
+public/assets/
+metadata.json
+

@@ -48,6 +48,7 @@ export async function handleApi(request,env){
  const app={use(){},get(path,handler){routes.push({method:'GET',path,handler});},post(path,handler){routes.push({method:'POST',path,handler});}};
  const express={json(){}};
 const requireValue = (ok, message, status=400) => { if (!ok) throw Object.assign(new Error(message), {status}); };
+const {recoverVerifiedGoogleAccount}=await import('../shared/google-recovery.js');
 const clean = (value, max=160) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 const amount = (value, optional=false) => {
   if (optional && (value === '' || value == null)) return null;
@@ -211,6 +212,7 @@ app.post('/api/account/:action', async (req,res) => {
     const now=Date.now(),token=randomBytes(32).toString('hex');
     const user=await update(state=>{
       let u=state.users.find(u=>u.googleSub===identity.subject);
+      if(req.body.link!==true&&!u)u=recoverVerifiedGoogleAccount(state,identity,now);
       if(req.body.link===true){
         const current=auth(state,req);
         requireValue(current.email===identity.email,'Use the Google account with the same email as your Campus Loop account.');

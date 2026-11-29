@@ -2,9 +2,9 @@ import test from 'node:test';import assert from 'node:assert/strict';import {rea
 const manifest=JSON.parse(await readFile('public/manifest.webmanifest','utf8'));
 test('PWA identity is stable and each purpose uses a new logo URL with matching PNG dimensions',async()=>{
  assert.equal(manifest.id,'/');assert.equal(manifest.start_url,'/');assert.equal(manifest.scope,'/');assert.equal(manifest.name,'Campus Loop — DELSU Abraka');assert.equal(manifest.short_name,'Campus Loop');assert.equal(manifest.display,'standalone');
- const html=await readFile('index.html','utf8');assert.ok(html.includes('href="/manifest.webmanifest"'));assert.ok(!html.includes('loop-v2'));
- assert.equal(await readFile('public/icons/loop-v3.svg','utf8'),await readFile('public/brand/loop.svg','utf8'));
- for(const icon of manifest.icons){assert.match(icon.src,/^\/icons\/loop-v3-/);const bytes=await readFile('public'+icon.src);assert.equal(bytes.subarray(1,4).toString(),'PNG');assert.equal(icon.sizes,bytes.readUInt32BE(16)+'x'+bytes.readUInt32BE(20));}
+ const html=await readFile('index.html','utf8');assert.ok(html.includes('href="/manifest.webmanifest"'));assert.ok(!html.includes('loop-v2'));assert.ok(!html.includes('loop-v3'));
+ assert.equal(await readFile('public/icons/loop-v4.svg','utf8'),await readFile('public/brand/loop.svg','utf8'));
+ for(const icon of manifest.icons){assert.match(icon.src,/^\/icons\/loop-v4-/);const bytes=await readFile('public'+icon.src);assert.equal(bytes.subarray(1,4).toString(),'PNG');assert.equal(icon.sizes,bytes.readUInt32BE(16)+'x'+bytes.readUInt32BE(20));}
  assert.equal(manifest.icons.filter(i=>i.purpose==='maskable').length,1);assert.ok(manifest.icons.some(i=>i.purpose==='any'&&i.sizes==='192x192'));assert.ok(manifest.icons.some(i=>i.purpose==='any'&&i.sizes==='512x512'));
 });
 test('hosted manifest revalidates and versioned icons match source bytes at stable origin paths',async()=>{
@@ -19,5 +19,5 @@ test('service worker refreshes stale manifest online, falls back offline and ign
  const r=await request('/manifest.webmanifest');assert.deepEqual(await r.json(),manifest);assert.equal(calls[0].cache,'no-cache');assert.deepEqual(await (await cache.match('/manifest.webmanifest')).json(),manifest);
  offline=true;assert.deepEqual(await (await request('/manifest.webmanifest')).json(),manifest);
  assert.equal(request('/api/admin/data'),undefined);assert.equal(request('/admin'),undefined);assert.equal(request('/admin/advertisements'),undefined);
- for(const icon of manifest.icons)assert.ok(source.includes(icon.src));assert.ok(!source.includes('/icons/icon-192.png'));assert.ok(!source.includes('/icons/loop-v2-'));
+ for(const icon of manifest.icons)assert.ok(source.includes(icon.src));assert.ok(!source.includes('/icons/icon-192.png'));assert.ok(!source.includes('/icons/loop-v2-'));assert.ok(!source.includes('/icons/loop-v3-'));
 });

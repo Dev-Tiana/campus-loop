@@ -1,10 +1,35 @@
-.appointments-page .tabs{display:flex;justify-content:start;gap:6px;flex-wrap:wrap;margin:0 0 12px}
-.appointment-rows{display:grid;gap:8px}
-.appointment-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:12px;text-align:left;background:#fffaf4;border:1px solid var(--line);border-radius:14px}
+.appointments-page .tabs{display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.appointment-rows{display:grid;gap:10px}
+.appointment-row{
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  gap:12px;
+  align-items:center;
+  width:100%;
+  padding:14px;
+  text-align:left;
+  background:var(--cl-bg);
+  border:1px solid var(--cl-border);
+  border-radius:14px;
+  color:var(--cl-navy);
+}
+.appointment-row:hover{background:var(--cl-lavender);border-color:#d5c3f7}
 .appointment-row strong,.appointment-row small{display:block;overflow-wrap:anywhere}
-.appointment-row small{margin-top:4px;color:var(--muted)}
-.appointment-symbol{display:grid;place-items:center;width:40px;height:40px;border-radius:11px;background:#f6dfcb;color:#8f4225}
-.appointment-preferences{margin-top:18px;padding:15px;border:1px solid var(--line);border-radius:14px;background:#fffaf4}
-.appointment-preferences h2{display:flex;align-items:center;gap:7px;margin:0;font-size:1.1rem}
-.appointment-options{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.appointment-options label{display:flex;min-height:44px;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--line);border-radius:10px}
+.appointment-row small{margin-top:3px;color:var(--cl-muted);font-size:13px}
+.appointment-symbol{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--cl-lavender);color:var(--cl-purple)}
+.appointment-preferences{margin-top:18px;padding:16px;border:1px solid var(--cl-border);border-radius:16px;background:var(--cl-bg)}
+.appointment-preferences h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:1.05rem}
+.appointment-options{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.appointment-options label{
+  display:flex;
+  min-height:44px;
+  align-items:center;
+  gap:8px;
+  padding:8px 12px;
+  border:1px solid var(--cl-border);
+  border-radius:11px;
+  background:var(--cl-white);
+  font-size:13.5px;
+  font-weight:650;
+}
+.appointment-options input{accent-color:var(--cl-purple);width:18px;height:18px}

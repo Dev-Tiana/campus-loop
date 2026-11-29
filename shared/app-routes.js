@@ -1,4 +1,4 @@
-const pages={Explore:'/app/marketplace',Dashboard:'/app',Housing:'/app/housing',Requests:'/app/requests',Notifications:'/app/notifications',Saved:'/app/saved',Appointments:'/app/appointments','My listings':'/app/listings'};
+const pages={Explore:'/app/marketplace',Dashboard:'/app',Housing:'/app/housing',Requests:'/app/requests',Notifications:'/app/notifications',Saved:'/app/saved',Appointments:'/app/appointments','My listings':'/app/listings',Account:'/app/account'};
 const names=Object.fromEntries(Object.entries(pages).map(([k,v])=>[v,k]));const id='[A-Za-z0-9_-]+';
 export const appPath=(page,business)=>page==='Business'?'/app/business/'+encodeURIComponent(business):pages[page] || '/app';
 export function safeAppPath(value){

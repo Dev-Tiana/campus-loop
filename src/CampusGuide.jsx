@@ -1,11 +1,61 @@
 import {ReportButton} from './CommunityContent.jsx';
-import React,{useEffect,useRef} from 'react';import {X,CalendarDays,Hotel,Users,Utensils,MapPin,ArrowRight} from 'lucide-react';
+import React,{useEffect,useRef} from 'react';
+import {X,CalendarDays,Hotel,Users,Utensils,MapPin,ArrowRight,House,Inbox,CalendarCheck,Bookmark,Store,Plus,Bell,User,HelpCircle,Search} from 'lucide-react';
 const icons={events:CalendarDays,hotels:Hotel,groups:Users,restaurants:Utensils};
 export const visibleGuideItems=items=>(items || []).filter(m=>m.visible!==false).slice().sort((a,b)=>(a.displayOrder || 0)-(b.displayOrder || 0));
 export const guideHref=id=>'/app/guide/'+encodeURIComponent(id);
 export function GuideLinks({items,activeId,onChoose}){return <nav className="guide-links" aria-label="Campus Guide">{visibleGuideItems(items).map(m=>{const Icon=icons[m.type] || MapPin;return <a key={m.id} href={guideHref(m.id)} aria-current={activeId===m.id?'page':undefined} className={activeId===m.id?'is-active':''} onClick={e=>{if(!onChoose||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();onChoose(m.id);}}><Icon size={20}/><span>{m.label}</span><ArrowRight size={15}/></a>;})}</nav>;}
 export function GuideSidebar({items,activeId,onChoose}){return <aside className="guide-desktop-panel" aria-label="Campus Guide navigation"><span className="eyebrow">AROUND ABRAKA</span><h2>Campus Guide</h2><p>Places, events and communities near campus.</p><GuideLinks items={items} activeId={activeId} onChoose={onChoose}/>{!visibleGuideItems(items).length&&<p className="notice">Guide sections are being prepared.</p>}</aside>;}
-export function GuideMenu({items,activeId,onChoose,onClose}){const panel=useRef(null);useEffect(()=>{const previous=document.activeElement,overflow=document.body.style.overflow;document.body.style.overflow='hidden';panel.current?.querySelector('button')?.focus();const key=e=>{if(e.key==='Escape'){onClose();return;}if(e.key==='Tab'){const controls=[...panel.current.querySelectorAll('button,a[href]')],first=controls[0],last=controls[controls.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};document.addEventListener('keydown',key);return()=>{document.body.style.overflow=overflow;document.removeEventListener('keydown',key);if(previous?.getClientRects().length)previous.focus();};},[]);return <div className="guide-overlay" onClick={e=>{if(e.target===e.currentTarget)onClose();}}><aside ref={panel} id="campus-guide-menu" className="guide-drawer" role="dialog" aria-modal="true" aria-label="Campus Guide menu"><div className="section-head"><h2>Campus Guide</h2><button className="icon-btn" aria-label="Close Campus Guide" onClick={onClose}><X size={21}/></button></div><p className="muted">Useful places, events and communities around Abraka.</p><GuideLinks items={items} activeId={activeId} onChoose={id=>{onClose();onChoose(id);}}/>{!visibleGuideItems(items).length&&<p className="notice">Guide sections are being prepared.</p>}</aside></div>;}
+export function GuideMenu({items,activeId,onChoose,onClose,user,page,incoming=0,unread=0,onNavigate,onOffer,onHelp}){
+ const panel=useRef(null);
+ useEffect(()=>{
+  const previous=document.activeElement,overflow=document.body.style.overflow;
+  document.body.style.overflow='hidden';
+  panel.current?.querySelector('button')?.focus();
+  const key=e=>{
+   if(e.key==='Escape'){onClose();return;}
+   if(e.key==='Tab'){
+    const controls=[...panel.current.querySelectorAll('button,a[href]')],first=controls[0],last=controls[controls.length-1];
+    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+   }
+  };
+  document.addEventListener('keydown',key);
+  return()=>{document.body.style.overflow=overflow;document.removeEventListener('keydown',key);if(previous?.getClientRects().length)previous.focus();};
+ },[]);
+ return <div className="guide-overlay" onClick={e=>{if(e.target===e.currentTarget)onClose();}}><aside ref={panel} id="campus-guide-menu" className="guide-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu">
+  <div className="section-head"><h2>Campus Loop</h2><button className="icon-btn" aria-label="Close menu" onClick={onClose}><X size={21}/></button></div>
+  {user?(
+   <div className="cl-drawer-nav" style={{display:'flex',flexDirection:'column',gap:'4px'}}>
+    <div className="cl-sidebar-group" style={{paddingTop:4}}>MENU</div>
+    <button className={'cl-sidebar-btn'+(page==='Dashboard'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Dashboard');}}><House size={18}/><span>Home</span></button>
+    <button className={'cl-sidebar-btn'+(page==='Explore'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Explore');}}><Search size={18}/><span>Explore</span></button>
+    <button className={'cl-sidebar-btn'+(page==='Housing'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Housing');}}><MapPin size={18}/><span>Housing &amp; Roommates</span></button>
+    <button className={'cl-sidebar-btn'+(page==='Requests'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Requests');}}><Inbox size={18}/><span>Requests</span>{incoming>0&&<span className="cl-sidebar-badge">{incoming}</span>}</button>
+    <button className={'cl-sidebar-btn'+(page==='Appointments'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Appointments');}}><CalendarCheck size={18}/><span>Appointments</span></button>
+    <button className={'cl-sidebar-btn'+(page==='Saved'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Saved');}}><Bookmark size={18}/><span>Saved</span></button>
+
+    <div className="cl-sidebar-group">BUSINESS</div>
+    <button className={'cl-sidebar-btn'+(['My listings','Business'].includes(page)?' is-active':'')} onClick={()=>{onClose();onNavigate?.('My listings');}}><Store size={18}/><span>My Business</span></button>
+    {user.accountRole==='provider'&&<button className="cl-sidebar-btn" onClick={()=>{onClose();onOffer?.();}}><Plus size={18}/><span>Add a service</span></button>}
+
+    <div className="cl-sidebar-group">CAMPUS GUIDE</div>
+    <GuideLinks items={items} activeId={page==='Guide'?activeId:null} onChoose={id=>{onClose();onChoose(id);}}/>
+
+    <div className="cl-sidebar-group">ACCOUNT</div>
+    <button className={'cl-sidebar-btn'+(page==='Notifications'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Notifications');}}><Bell size={18}/><span>Notifications</span>{unread>0&&<span className="cl-sidebar-badge">{unread}</span>}</button>
+    <button className={'cl-sidebar-btn'+(page==='Account'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Account');}}><User size={18}/><span>Account</span></button>
+    <button className="cl-sidebar-btn" onClick={()=>{onClose();onHelp?.();}}><HelpCircle size={18}/><span>Help &amp; Support</span></button>
+   </div>
+  ):(
+   <>
+    <p className="muted">Useful places, events and communities around Abraka.</p>
+    <GuideLinks items={items} activeId={activeId} onChoose={id=>{onClose();onChoose(id);}}/>
+    {!visibleGuideItems(items).length&&<p className="notice">Guide sections are being prepared.</p>}
+   </>
+  )}
+ </aside></div>;
+}
 const date=value=>new Intl.DateTimeFormat('en-NG',{timeZone:'Africa/Lagos',dateStyle:'medium'}).format(new Date(value));
 const time=value=>new Intl.DateTimeFormat('en-NG',{timeZone:'Africa/Lagos',timeStyle:'short'}).format(new Date(value));
 export default function CampusGuide({guide,id,listings,onListing}){

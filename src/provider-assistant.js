@@ -39,3 +39,15 @@ export function answerProviderQuestion(question){
  if(/pidgin|abeg|how i go|wetin/.test(q))return 'No wahala. Go Manage businesses, choose your business, tap Add listing. Put one service with im own price and picture. Save am, then add the next one.';
  return 'I can help you create a business, add separate services, change prices, upload photos, or correct an existing listing. Which one do you want to do?';
 }
+export function answerCustomerQuestion(question){
+ const q=normalize(question);
+ if(/pidgin|abeg|how i go|wetin/.test(q))return 'No wahala. Use Explore to search services or tap Request a service to tell providers wetin you need and your budget. When provider reply, check Action Required or the popup to Approve Booking or Decline.';
+ if(/approv|confirm|accept|decline|reject|pending|action required/.test(q))return 'When a provider sends an offer or accepts your budget, a booking approval popup appears and the request stays in Action Required on your dashboard. Review the provider, price and date, then tap Approve Booking or Decline.';
+ if(/status|open|booked|viewing|completed|cancelled|pending seller/.test(q))return 'Open means waiting for replies or your approval. Booked or Viewing confirmed means your appointment is set. Completed means the service is finished, Cancelled means it was closed, and Pending seller means a food seller is reviewing your order.';
+ if(/chat|message|notification|badge|bell|alert|unread/.test(q))return 'The bell badge counts unread messages and unseen notifications. Opening a chat marks its unread messages as read, while Action Required tracks bookings still waiting for your approval or decline.';
+ if(/find|search|browse|explore|provider|service|housing|roommate/.test(q))return 'Open Explore to search by keyword, campus area, visit type or category, or visit Housing & Roommates for rooms and roommate posts. Tap any listing to inspect details, reviews and request a booking.';
+ if(/request|post|budget|create|book/.test(q))return 'Tap Request a service from Home or Explore, pick the category, preferred time, visit type and optional budget, then submit. Matching providers will reply with offers you can compare.';
+ if(/account|appointment|saved|profile|switch|help|support/.test(q))return 'Open Appointments for confirmed dates and reminders, Saved for bookmarked listings, and Account for your profile photo, switching to a separate provider account, or Help & Support.';
+ return 'I can help you find services and providers, create requests, approve or decline bookings, understand booking statuses, use chat and notifications, or navigate your account. What would you like help with?';
+}
+

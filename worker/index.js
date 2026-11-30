@@ -41,5 +41,5 @@ export default {scheduled(controller,env,context){context.waitUntil(sendSchedule
  const item=assets[appShell?'/index.html':url.pathname];
  if(!item)return new Response('Not found',{status:404});
  if(item.type==='video/mp4')return walkthroughResponse(request,item);
- return new Response(Uint8Array.from(atob(item.body),c=>c.charCodeAt(0)),{headers:{'Content-Type':item.type,'Cache-Control':appShell?'no-store':(url.pathname.startsWith('/assets/')||url.pathname.startsWith('/icons/loop-v3'))?'public,max-age=31536000,immutable':'no-cache, max-age=0, must-revalidate','X-Content-Type-Options':'nosniff'}});
+ return new Response(Uint8Array.from(atob(item.body),c=>c.charCodeAt(0)),{headers:{'Content-Type':item.type,'Cache-Control':appShell?'no-store':(url.pathname.startsWith('/assets/')||url.pathname.startsWith('/icons/loop-v3')||url.pathname.startsWith('/icons/loop-v4'))?'public,max-age=31536000,immutable':'no-cache, max-age=0, must-revalidate','X-Content-Type-Options':'nosniff'}});
 }};

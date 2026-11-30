@@ -65,7 +65,7 @@ function roleInfo(state,u){
 }
 const avatarUrl = user => user?.avatar ? '/api/profile-photo/'+user.avatar.id : null;
 function privateAvatarMatch(state,viewer,owner){
- return state.requests.some(r=>r.owner===owner.id&&r.campus===viewer.campus&&r.offers.some(o=>o.provider===viewer.id&&(r.status==='Open'||r.confirmed===o.id)));
+ return state.requests.some(r=>r.owner===owner.id&&r.campus===viewer.campus&&r.offers.some(o=>o.provider===viewer.id&&((r.status==='Open'&&o.status!=='declined')||r.confirmed===o.id)));
 }
 function providerAvatar(state,owner){
  return owner?.status!=='suspended'&&owner&&roleInfo(state,owner).accountRole==='provider'?avatarUrl(owner):null;
@@ -271,11 +271,12 @@ function requestView(state,user,r){
  const own=r.owner===user.id,offers=own?r.offers:r.offers.filter(o=>o.provider===user.id);
  const options=own?undefined:r.kind==='food-order'&&r.foodOrder.seller===user.id?(r.status==='Pending seller'?[r.target]:[]):state.listings.filter(l=>l.owner===user.id&&r.status==='Open'&&!r.dismissed?.includes(user.id)&&eligible(state,r,l)).map(l=>l.id);
  if(!own&&!offers.length&&!options.length&&!(r.kind==='food-order'&&r.foodOrder.seller===user.id))return null;
+ const activeOffers=offers.filter(o=>o.status!=='declined');
  const selected=r.offers.find(o=>o.id===r.confirmed)?.provider===user.id;
  const hasEligibleProviders=own&&isOpenServiceRequest(r)?state.listings.some(l=>!r.dismissed?.includes(l.owner)&&eligible(state,r,l)):undefined;
- const statusLabel=r.status!=='Open'?r.status:own?(offers.length?offers.length+' '+(offers.length===1?'offer':'offers')+' received':hasEligibleProviders===false?'No matching providers':'Waiting for replies'):offers.length?(offers[0].revision>1?'Offer revised':'Offer sent'):!r.seenBy?.[user.id]?'New request':'Awaiting your quote';
+ const statusLabel=r.status!=='Open'?r.status:own?(activeOffers.length?activeOffers.length+' '+(activeOffers.length===1?'offer':'offers')+' received':hasEligibleProviders===false?'No matching providers':'Waiting for replies'):offers.length?(offers[0].status==='declined'?'Offer declined':offers[0].revision>1?'Offer revised':'Offer sent'):!r.seenBy?.[user.id]?'New request':'Awaiting your quote';
  const activity=[{at:r.created || 0,label:'Request sent'}];
- for(const o of offers){if(o.updatedAt)activity.push({at:o.updatedAt,label:own?(o.revision>1?'Offer revised':'Offer received'):(o.revision>1?'You revised your offer':'You sent an offer')});for(const m of o.messages)if(m.at)activity.push({at:m.at,label:m.sender===user.id?'You sent a message':'New chat message'});}
+ for(const o of offers){if(o.updatedAt)activity.push({at:o.updatedAt,label:own?(o.revision>1?'Offer revised':'Offer received'):(o.revision>1?'You revised your offer':'You sent an offer')});if(o.declinedAt)activity.push({at:o.declinedAt,label:own?'You declined an offer':'Offer declined'});for(const m of o.messages)if(m.at)activity.push({at:m.at,label:m.sender===user.id?'You sent a message':'New chat message'});}
  if(r.closedAt)activity.push({at:r.closedAt,label:r.status==='Resent'?'Request sent again':'Request cancelled'});
  if(r.editedAt)activity.push({at:r.editedAt,label:'Request updated'});
  if(r.booking?.changedAt)activity.push({at:r.booking.changedAt,label:'Booking updated'});
@@ -285,7 +286,7 @@ function requestView(state,user,r){
  activity.reverse().sort((a,b)=>b.at-a.at);const latest=activity[0];
  const ride=r.transport?(own||selected?r.transport:publicRide(r.transport)):undefined;
  const details=ride?(ride.airport?'Airport taxi':r.serviceType+' ride')+' · '+(rideLocationLabel(ride.pickup)||'Pickup area not listed')+' → '+(rideLocationLabel(ride.destination)||'Destination area not listed'):r.details;
- return {...r,details,serviceLocation:own||selected?r.serviceLocation:r.serviceLocation?{area:r.serviceLocation.area}:undefined,archivedAt:own?r.archivedAt:r.providerArchivedAt?.[user.id],providerArchivedAt:undefined,customerAvatarUrl:!own&&offers.some(o=>r.status==='Open'||r.confirmed===o.id)?avatarUrl(state.users.find(u=>u.id===r.owner)):null,categoryName:findCategory(state,categoryKey(state,r))?.name || r.category,seenBy:undefined,dismissed:undefined,transport:ride,booking:own||selected?r.booking:undefined,hasEligibleProviders,review:own||selected?r.review:undefined,offers,options,statusLabel,isNew:!own&&!offers.length&&requestOpen(r)&&!!options.length&&!r.seenBy?.[user.id],latestActivity:latest.label,updatedAt:latest.at};
+ return {...r,details,serviceLocation:own||selected?r.serviceLocation:r.serviceLocation?{area:r.serviceLocation.area}:undefined,archivedAt:own?r.archivedAt:r.providerArchivedAt?.[user.id],providerArchivedAt:undefined,customerAvatarUrl:!own&&offers.some(o=>(r.status==='Open'&&o.status!=='declined')||r.confirmed===o.id)?avatarUrl(state.users.find(u=>u.id===r.owner)):null,categoryName:findCategory(state,categoryKey(state,r))?.name || r.category,seenBy:undefined,dismissed:undefined,transport:ride,booking:own||selected?r.booking:undefined,hasEligibleProviders,review:own||selected?r.review:undefined,offers,options,statusLabel,isNew:!own&&!offers.length&&requestOpen(r)&&!!options.length&&!r.seenBy?.[user.id],latestActivity:latest.label,updatedAt:latest.at};
 }
 function notificationVisible(state,user,n){
  if(n.recipient!==user.id)return false;
@@ -336,7 +337,7 @@ app.get('/api/state',async(req,res)=>{
 const mutate=(path,action)=>app.post('/api/'+path,async(req,res)=>{
  const result=await update(async state=>{
    if(path==='ads/:id/event')requireValue(!adminFrom(state,req),'Admin previews are excluded.',403);
-   const user=auth(state,req),key=clean(req.body.clientMutationId,100),tracked=path==='requests'||(/\/(offer|message|confirm|order-response|cancel|resend|revise|reschedule|reschedule-response|cancel-booking|meeting-address)$/.test(path)&&path.startsWith('requests/'));
+   const user=auth(state,req),key=clean(req.body.clientMutationId,100),tracked=path==='requests'||(/\/(offer|message|confirm|decline|order-response|cancel|resend|revise|reschedule|reschedule-response|cancel-booking|meeting-address)$/.test(path)&&path.startsWith('requests/'));
    const fingerprint=JSON.stringify({...req.body,clientMutationId:undefined});
    if(tracked&&key){
      requireValue(/^[A-Za-z0-9_-]{8,100}$/.test(key),'Invalid retry identifier.');
@@ -646,7 +647,7 @@ function ownOpenRequest(state,user,id){
 mutate('requests/:id/cancel',(state,user,_b,p)=>{
  const r=ownOpenRequest(state,user,p.id);
  r.status='Cancelled';r.closedAt=Date.now();
- for(const o of r.offers)notify(state,o.provider,'cancelled',r,o,'cancelled:'+r.id,'Request cancelled',r.serviceType||r.category,'provider');
+ for(const o of r.offers)if(o.status!=='declined')notify(state,o.provider,'cancelled',r,o,'cancelled:'+r.id,'Request cancelled',r.serviceType||r.category,'provider');
 });
 mutate('requests/:id/resend',(state,user,b,p)=>{
  const original=ownOpenRequest(state,user,p.id),now=Date.now();
@@ -748,10 +749,13 @@ mutate('requests/:id/offer',(state,user,b,p)=>{
   if(r.cooking){requireValue(ingredientOptions.includes(terms.ingredients),'Clarify whether ingredients are included.');requireValue(terms.ingredients==='Included'||!terms.inclusions.includes('Ingredients'),'Remove Ingredients from inclusions when they are not included.');}
   requireValue(terms.time && (terms.details||terms.inclusions.length||terms.customInclusions.length),'Enter a time and select what is included or add a note.');
   const existing=r.offers.find(o=>o.provider===user.id);
-  if(existing&&existing.listing===listing.id&&JSON.stringify(existing.terms)===JSON.stringify(terms))return {id:existing.id,revision:existing.revision};
+  if(existing&&existing.listing===listing.id&&JSON.stringify(existing.terms)===JSON.stringify(terms)){
+   requireValue(existing.status!=='declined','This offer was declined. Update your price or terms to send a new quote.',409);
+   return {id:existing.id,revision:existing.revision};
+  }
   const now=Date.now();(r.seenBy ||= {})[user.id]=now;
   for(const n of state.notifications || [])if(n.recipient===user.id&&n.requestId===r.id&&['request','order'].includes(n.type)&&!n.readAt)n.readAt=now;
-  if(existing)Object.assign(existing,{listing:listing.id,terms,revision:existing.revision+1,updatedAt:now});
+  if(existing){delete existing.status;delete existing.declinedAt;Object.assign(existing,{listing:listing.id,terms,revision:existing.revision+1,updatedAt:now});}
   else r.offers.push({id:randomUUID(),listing:listing.id,provider:user.id,terms,revision:1,messages:[],created:now,updatedAt:now});
   const offer=existing || r.offers[r.offers.length-1];
   notify(state,r.owner,'offer',r,offer,'offer:'+offer.id+':'+offer.revision,terms.acceptedBudget?'Provider accepted your budget':existing?'Offer revised':'New offer received',listing.title+' · ₦'+terms.price.toLocaleString('en-NG'),'customer');
@@ -764,7 +768,7 @@ function offerBy(r,id,user) {
 }
 mutate('requests/:id/offers/:offer/message',(state,user,b,p)=>{
   const r=requestBy(state,p.id), o=offerBy(r,p.offer,user);
-  requireValue(r.status==='Open' || r.confirmed===o.id,'This conversation has closed.',409);
+  requireValue((r.status==='Open'&&o.status!=='declined') || r.confirmed===o.id,'This conversation has closed.',409);
   const message=clean(b.message,1500);
   requireValue(message,'Write a message first.');
   const m={id:randomUUID(),sender:user.id,text:message,at:Date.now()};o.messages.push(m);
@@ -778,12 +782,27 @@ mutate('requests/:id/offers/:offer/confirm',(state,user,b,p)=>{
   requireValue(r.owner===user.id,'Request unavailable.',404);
   const o=offerBy(r,p.offer,user);
   const listing=state.listings.find(l=>l.id===o.listing);
-  requireValue(r.status==='Open' && b.revision===o.revision && eligible(state,r,listing),'The offer has changed or is unavailable. Refresh to review it.',409);
+  requireValue(r.status==='Open' && o.status!=='declined' && b.revision===o.revision && eligible(state,r,listing),'The offer has changed or is unavailable. Refresh to review it.',409);
   r.status=r.category==='Housing'?'Viewing confirmed':'Booked';
   r.confirmed=o.id;
   r.bookedAt=Date.now();
   r.booking={provider:o.provider,providerName:state.users.find(u=>u.id===o.provider)?.name || listing.title,listing:o.listing,listingTitle:listing.title,terms:structuredClone(o.terms),agreedPrice:o.terms.price,time:o.terms.time,scheduledAt:o.terms.appointmentAt || null,offerRevision:o.revision,confirmedAt:r.bookedAt,...(r.category==='Transport'?{agreedFare:o.terms.price,driver:o.provider,transport:structuredClone(r.transport)}:{})};
   notify(state,o.provider,'booking',r,o,'booking:'+r.id+':'+o.id,'Your offer was confirmed',(r.serviceType || r.category)+' · ₦'+o.terms.price.toLocaleString('en-NG')+' · '+o.terms.time,'provider');
+});
+mutate('requests/:id/offers/:offer/decline',(state,user,b,p)=>{
+  const r=requestBy(state,p.id);
+  if(r.category!=='Housing')requireRole(state,user,'customer');
+  requireValue(r.owner===user.id,'Request unavailable.',404);
+  requireValue(isOpenServiceRequest(r),'This request is no longer open.',409);
+  const o=offerBy(r,p.offer,user);
+  requireValue(o.status!=='declined','This offer has already been declined.',409);
+  requireValue(b.revision==null||b.revision===o.revision,'The offer has changed. Refresh to review it.',409);
+  const now=Date.now();
+  o.status='declined';
+  o.declinedAt=now;
+  for(const n of state.notifications || [])if(n.recipient===user.id&&n.requestId===r.id&&n.offerId===o.id&&['offer','message'].includes(n.type)&&!n.readAt)n.readAt=now;
+  notify(state,o.provider,'offer-declined',r,o,'offer-declined:'+r.id+':'+o.id+':'+o.revision,'Offer declined',(r.serviceType || r.category)+' · Customer declined this offer','provider');
+  return {id:o.id,status:'declined',declinedAt:now};
 });
 
 

@@ -20,6 +20,8 @@ import {Announcements} from './CommunityContent.jsx';
 import {coverPhotoUrl} from './cover-photo.js';
 import {money} from '../server/seed.js';
 import {ListingRating} from './listing-ratings.jsx';
+import {ActionRequiredSection} from './BookingApprovalPrompt.jsx';
+import {pendingActionItems} from './booking-approvals.js';
 
 export default function AccountDashboard({
   user,
@@ -47,7 +49,13 @@ export default function AccountDashboard({
   onEditProfile,
   onAppointments,
   onHelp,
-  onMessages
+  onMessages,
+  actionRequired,
+  submittingActionKey='',
+  actionError='',
+  onApproveAction,
+  onDeclineAction,
+  onOpenLumi
 }){
 
   const [searchQuery,setSearchQuery]=useState('');
@@ -62,6 +70,8 @@ export default function AccountDashboard({
   const completed=recent.filter(r=>r.status==='Completed');
   const featured=(allListings.length?allListings:[]).filter(l=>l.available&&l.category!=='Housing').slice(0,4);
   const quickCategories=(categories||[]).filter(c=>c!=='Housing').slice(0,7);
+  const pendingItems=actionRequired ?? pendingActionItems(requests,user,allListings.length?allListings:listings);
+  const openLumi=()=>{if(onOpenLumi)onOpenLumi();else document.querySelector('.lumi-launcher')?.click();};
 
   if(!provider){
     return <div className="cl-dashboard">
@@ -88,6 +98,16 @@ export default function AccountDashboard({
           <span>Choose your account role to request or offer services</span>
           <ArrowRight size={17}/>
         </button>}
+
+        <ActionRequiredSection
+          items={pendingItems}
+          listings={allListings.length?allListings:listings}
+          submittingKey={submittingActionKey}
+          error={actionError}
+          onApprove={onApproveAction}
+          onDecline={onDeclineAction}
+          onOpenRequest={(r,focusOffer)=>onOpen?.(r,focusOffer)}
+        />
 
         {quickCategories.length>0&&<section aria-label="Browse categories">
           <div className="cl-section-head">
@@ -174,10 +194,28 @@ export default function AccountDashboard({
           </div>}
         </section>
 
+        <section className="cl-lumi cl-lumi-mobile" aria-label="Lumi assistant">
+          <div className="cl-lumi-top">
+            <span className="cl-lumi-symbol"><img src="/images/lumi-assistant.svg" alt="Lumi robot assistant"/></span>
+            <div>
+              <h2>Meet Lumi <Sparkles size={15}/></h2>
+              <p>Get quick help finding services, sending requests, and approving bookings.</p>
+            </div>
+          </div>
+          <button type="button" onClick={openLumi}>Chat with Lumi <ArrowRight size={16}/></button>
+        </section>
+
         {user.id&&<AccountWalkthrough role="customer" accountId={user.id}/>}
       </div>
 
       <aside className="cl-dashboard-aside">
+        <section className="cl-lumi">
+          <div className="cl-lumi-top">
+            <span className="cl-lumi-symbol"><img src="/images/lumi-assistant.svg" alt="Lumi robot assistant"/></span>
+            <div><h2>Meet Lumi</h2><p>Ask how to find providers, approve bookings, or track requests.</p></div>
+          </div>
+          <button type="button" onClick={openLumi}>Chat with Lumi <ArrowRight size={16}/></button>
+        </section>
         <section className="cl-aside-tip">
           <h2>Need something done?</h2>
           <p>Post one request and compare replies from providers around {campus||'DELSU Abraka'}.</p>
@@ -220,6 +258,16 @@ export default function AccountDashboard({
         </div>
         <button className="dark" onClick={onCreate}><Plus size={16}/> Add your first service</button>
       </section>}
+
+      <ActionRequiredSection
+        items={pendingItems}
+        listings={allListings.length?allListings:listings}
+        submittingKey={submittingActionKey}
+        error={actionError}
+        onApprove={onApproveAction}
+        onDecline={onDeclineAction}
+        onOpenRequest={(r,focusOffer)=>onOpen?.(r,focusOffer)}
+      />
 
       {announcements.length>0&&<Announcements items={announcements}/>}
 

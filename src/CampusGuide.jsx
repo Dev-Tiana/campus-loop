@@ -1,12 +1,12 @@
 import {ReportButton} from './CommunityContent.jsx';
 import React,{useEffect,useRef} from 'react';
-import {X,CalendarDays,Hotel,Users,Utensils,MapPin,ArrowRight,House,Inbox,CalendarCheck,Bookmark,Store,Plus,Bell,User,HelpCircle,Search} from 'lucide-react';
+import {X,CalendarDays,Hotel,Users,Utensils,MapPin,ArrowRight,House,Inbox,CalendarCheck,Bookmark,Store,Plus,Bell,User,HelpCircle,Search,AlertCircle} from 'lucide-react';
 const icons={events:CalendarDays,hotels:Hotel,groups:Users,restaurants:Utensils};
 export const visibleGuideItems=items=>(items || []).filter(m=>m.visible!==false).slice().sort((a,b)=>(a.displayOrder || 0)-(b.displayOrder || 0));
 export const guideHref=id=>'/app/guide/'+encodeURIComponent(id);
 export function GuideLinks({items,activeId,onChoose}){return <nav className="guide-links" aria-label="Campus Guide">{visibleGuideItems(items).map(m=>{const Icon=icons[m.type] || MapPin;return <a key={m.id} href={guideHref(m.id)} aria-current={activeId===m.id?'page':undefined} className={activeId===m.id?'is-active':''} onClick={e=>{if(!onChoose||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();onChoose(m.id);}}><Icon size={20}/><span>{m.label}</span><ArrowRight size={15}/></a>;})}</nav>;}
 export function GuideSidebar({items,activeId,onChoose}){return <aside className="guide-desktop-panel" aria-label="Campus Guide navigation"><span className="eyebrow">AROUND ABRAKA</span><h2>Campus Guide</h2><p>Places, events and communities near campus.</p><GuideLinks items={items} activeId={activeId} onChoose={onChoose}/>{!visibleGuideItems(items).length&&<p className="notice">Guide sections are being prepared.</p>}</aside>;}
-export function GuideMenu({items,activeId,onChoose,onClose,user,page,incoming=0,unread=0,onNavigate,onOffer,onHelp}){
+export function GuideMenu({items,activeId,onChoose,onClose,user,page,incoming=0,unread=0,actionRequired=0,onActionRequired,onNavigate,onOffer,onHelp}){
  const panel=useRef(null);
  useEffect(()=>{
   const previous=document.activeElement,overflow=document.body.style.overflow;
@@ -43,6 +43,7 @@ export function GuideMenu({items,activeId,onChoose,onClose,user,page,incoming=0,
     <GuideLinks items={items} activeId={page==='Guide'?activeId:null} onChoose={id=>{onClose();onChoose(id);}}/>
 
     <div className="cl-sidebar-group">ACCOUNT</div>
+    {actionRequired>0&&<button className="cl-sidebar-btn cl-sidebar-action-required" onClick={()=>{onClose();onActionRequired?.();}}><AlertCircle size={18}/><span>Action Required</span><span className="cl-sidebar-badge is-action-required">{actionRequired}</span></button>}
     <button className={'cl-sidebar-btn'+(page==='Notifications'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Notifications');}}><Bell size={18}/><span>Notifications</span>{unread>0&&<span className="cl-sidebar-badge">{unread}</span>}</button>
     <button className={'cl-sidebar-btn'+(page==='Account'?' is-active':'')} onClick={()=>{onClose();onNavigate?.('Account');}}><User size={18}/><span>Account</span></button>
     <button className="cl-sidebar-btn" onClick={()=>{onClose();onHelp?.();}}><HelpCircle size={18}/><span>Help &amp; Support</span></button>

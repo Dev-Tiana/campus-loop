@@ -12,7 +12,7 @@ import {useListingRatings,invalidateListingRating,ListingRating} from './listing
 import {ReportButton,ContentPlacements,Announcements} from './CommunityContent.jsx';
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ArrowRight,ArrowUpRight,Bell,Bookmark,BookOpen,CalendarCheck,Check,ChevronDown,HelpCircle,House,Inbox,MapPin,Menu,MessageCircle,Plus,Search,Store,User,X} from 'lucide-react';
+import {AlertCircle,ArrowRight,ArrowUpRight,Bell,Bookmark,BookOpen,CalendarCheck,Check,ChevronDown,HelpCircle,House,Inbox,MapPin,Menu,MessageCircle,Plus,Search,Store,User,X} from 'lucide-react';
 import {campus,money} from '../server/seed.js';
 import './style.css';
 import Logo from './Logo.jsx';
@@ -44,6 +44,8 @@ import EditForm,{ListingDetails} from './ListingForm.jsx';
 import MyBusinessPage from './MyBusinessPage.jsx';
 import AccountPage from './AccountPage.jsx';
 import RequestForm from './RequestForm.jsx';
+import {BookingApprovalModal,ActionRequiredSection} from './BookingApprovalPrompt.jsx';
+import {pendingActionItems,unreadNotificationsSummary} from './booking-approvals.js';
 
 const naira=value=>'₦'+money(value);
 const initial={campuses:[campus],listings:[],requests:[],user:null,sessionExpiresAt:null};
@@ -100,8 +102,21 @@ function App(){
    setPhoto('');
    open('edit',{business:business.id,initialCategory:business.category,firstService});
  }
+ const [dismissedApprovalKeys,setDismissedApprovalKeys]=useState([]);
+ const [forcedApprovalKey,setForcedApprovalKey]=useState('');
+ const [submittingApprovalKey,setSubmittingApprovalKey]=useState('');
+ const [approvalError,setApprovalError]=useState('');
+ const actionLockRef=useRef(false);
+ const markingReadRef=useRef(new Set());
  const incoming=data.incomingCount || 0;
- const unread=data.unreadCount || 0;
+ const actionItems=user?pendingActionItems(requests,user,listings):[];
+ const actionRequiredCount=actionItems.length;
+ const customerApprovals=actionItems.filter(item=>item.audience==='customer');
+ const activeChat=modal?.type==='chat'?modal:null;
+ const {unreadCount:unread}=unreadNotificationsSummary(data.notifications || [],activeChat);
+ const forcedApproval=forcedApprovalKey?actionItems.find(item=>item.key===forcedApprovalKey):null;
+ const autoApproval=!modal&&!forcedApproval?customerApprovals.find(item=>!dismissedApprovalKeys.includes(item.key)):null;
+ const activeApprovalPopup=forcedApproval||autoApproval;
  const campusName=data.campuses.find(c=>c.id===user?.campus)?.name || campus.name;
  function applyAppRoute(r,nextData=dataRef.current){
    setPage(r.page || 'Dashboard');setCategory('');setQuery('');setAreaFilter('');setModeFilter('');setHousingBudget('');setHousingType('');setFoodPath('all');setModal(null);setError('');
@@ -122,8 +137,8 @@ function App(){
    window.scrollTo(0,0);
  }
  function clearPrivate(message=''){
-   ++refreshSeq.current;readyRef.current=true;userRef.current=null;pendingMutations.current.clear();
-   const clean={...initial,campuses:dataRef.current.campuses || initial.campuses,notifications:[],unreadCount:0,linkedAccounts:[],roommateConversations:[],roommatePosts:[],businesses:[]};dataRef.current=clean;setData(clean);setGuideOpen(false);setSessionStatus('anonymous');setPage('Explore');setModal(null);setAuthPrompt(false);setGallery(null);setMedia(null);setBusinessPage(null);setPhoto('');setToast('');setHousingBudget('');setHousingType('');setRequestTab('Mine');setCategory('');setQuery('');setAreaFilter('');setModeFilter('');setFoodPath('all');setError(message);
+   ++refreshSeq.current;readyRef.current=true;userRef.current=null;pendingMutations.current.clear();actionLockRef.current=false;markingReadRef.current.clear();
+   const clean={...initial,campuses:dataRef.current.campuses || initial.campuses,notifications:[],unreadCount:0,linkedAccounts:[],roommateConversations:[],roommatePosts:[],businesses:[]};dataRef.current=clean;setData(clean);setGuideOpen(false);setSessionStatus('anonymous');setPage('Explore');setModal(null);setDismissedApprovalKeys([]);setForcedApprovalKey('');setSubmittingApprovalKey('');setApprovalError('');setAuthPrompt(false);setGallery(null);setMedia(null);setBusinessPage(null);setPhoto('');setToast('');setHousingBudget('');setHousingType('');setRequestTab('Mine');setCategory('');setQuery('');setAreaFilter('');setModeFilter('');setFoodPath('all');setError(message);
  }
  async function refresh(){
    if(document.visibilityState==='hidden')return;
@@ -131,7 +146,7 @@ function App(){
    try{const response=await fetch('/api/state',{cache:'no-store'});if(!response.ok)throw Error();const next=await response.json();if(seq!==refreshSeq.current)return;
      const first=!readyRef.current,previous=userRef.current;readyRef.current=true;userRef.current=next.user?.id || null;dataRef.current=next;setData(next);setOffline(false);setSessionStatus(next.user?'authenticated':'anonymous');
      if(!next.user){if(previous){clearPrivate('Your session has ended. Sign in to continue.');navigate('/',true,dataRef.current);}else if(routeRef.current.kind==='protected')navigate(welcomePath(routeRef.current.path),true,next);return next;}
-     if(previous&&next.user.id!==previous){pendingMutations.current.clear();setGuideOpen(false);setModal(null);setMedia(null);setGallery(null);setBusinessPage(null);setPhoto('');setToast('');navigate('/app',true,next);}
+     if(previous&&next.user.id!==previous){pendingMutations.current.clear();actionLockRef.current=false;markingReadRef.current.clear();setGuideOpen(false);setModal(null);setDismissedApprovalKeys([]);setForcedApprovalKey('');setSubmittingApprovalKey('');setApprovalError('');setMedia(null);setGallery(null);setBusinessPage(null);setPhoto('');setToast('');navigate('/app',true,next);}
      if(next.user.id!==previous)setRequestTab(next.user.accountRole==='provider'?'Incoming':'Mine');
      if(!authSubmittingRef.current&&(first||!previous)){const redirect=resolveSessionRoute(routeRef.current,next.user);if(redirect)navigate(redirect,true,next);else applyAppRoute(routeRef.current,next);}
      return next;
@@ -168,17 +183,18 @@ function App(){
  }
  async function switchTo(target){
    if(busy)return;const next=modal?.next;++refreshSeq.current;setSessionStatus('checking');
-   const result=await send('account/switch',{target},()=>{pendingMutations.current.clear();setGuideOpen(false);setModal(null);setMedia(null);setGallery(null);setBusinessPage(null);setPhoto('');navigate(next?actionPath(next):'/app',true,dataRef.current);});
+   const result=await send('account/switch',{target},()=>{pendingMutations.current.clear();actionLockRef.current=false;markingReadRef.current.clear();setGuideOpen(false);setModal(null);setDismissedApprovalKeys([]);setForcedApprovalKey('');setSubmittingApprovalKey('');setApprovalError('');setMedia(null);setGallery(null);setBusinessPage(null);setPhoto('');navigate(next?actionPath(next):'/app',true,dataRef.current);});
    if(!result){readyRef.current=false;await refresh();setError('The account could not be switched. Please try again or sign in.');}
  }
  async function signOut(next){
    await send('account/logout',{},()=>{clearPrivate();navigate(next?authPath({role:next.requiredRole,next:actionPath(next.next)}):'/',true,dataRef.current);});
  }
 
- async function send(path,body,after){
+ async function send(path,body,after,onError){
+   const report=onError||setError;
    if(busy) return;
-   if(!navigator.onLine){setError('Connect to the internet to sign in, send requests, upload photos or chat.');return;}
-   setBusy(true);setError('');authSubmittingRef.current=['account/login','account/signup','account/google'].includes(path)&&!userRef.current;
+   if(!navigator.onLine){report('Connect to the internet to sign in, send requests, upload photos or chat.');return;}
+   setBusy(true);if(!onError)setError('');authSubmittingRef.current=['account/login','account/signup','account/google'].includes(path)&&!userRef.current;
    const mutationKey=JSON.stringify([userRef.current,path,body]);
    if(path==='requests'||path.startsWith('requests/')){if(!pendingMutations.current.has(mutationKey))pendingMutations.current.set(mutationKey,crypto.randomUUID());body={...body,clientMutationId:pendingMutations.current.get(mutationKey)};}
    try{
@@ -186,18 +202,116 @@ function App(){
      const result=await response.json();
      if(response.status===401&&userRef.current){clearPrivate('Your session has ended. Sign in to continue.');navigate('/',true,dataRef.current);return;}
      if(!response.ok){if(response.status<500)pendingMutations.current.delete(mutationKey);throw Error(result.error);}
-     pendingMutations.current.delete(mutationKey);await refresh();if(path!=='account/logout'&&!dataRef.current.user){readyRef.current=false;setError('Connect to the internet to verify your session and continue.');return;}after?.(result);return result;
-   }catch(e){setError(offline?'Connect to the app server to continue.':e.message || 'Please try again.');}
+     pendingMutations.current.delete(mutationKey);await refresh();if(path!=='account/logout'&&!dataRef.current.user){readyRef.current=false;report('Connect to the internet to verify your session and continue.');return;}after?.(result);return result;
+   }catch(e){report(offline?'Connect to the app server to continue.':e.message || 'Please try again.');}
    finally{authSubmittingRef.current=false;setBusy(false);}
  }
+ async function markNotificationsRead(ids){
+   const list=(dataRef.current.notifications || []).filter(n=>ids.includes(n.id)&&!n.readAt&&!markingReadRef.current.has(n.id)).map(n=>n.id);
+   if(!list.length)return;
+   list.forEach(id=>markingReadRef.current.add(id));
+   const settled=await Promise.allSettled(list.map(id=>fetch('/api/notifications/'+id+'/read',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>({id,ok:r.ok}))));
+   const confirmed=new Set();
+   settled.forEach((entry,i)=>{
+     const id=list[i];
+     if(entry.status==='fulfilled'&&entry.value.ok)confirmed.add(id);
+     else markingReadRef.current.delete(id);
+   });
+   if(confirmed.size){
+     const now=Date.now();
+     setData(prev=>({...prev,notifications:(prev.notifications || []).map(n=>confirmed.has(n.id)&&!n.readAt?{...n,readAt:now}:n)}));
+   }
+ }
+ useEffect(()=>{
+   if(!user?.id||!activeChat?.request||!activeChat?.offer)return;
+   const ids=(data.notifications || []).filter(n=>!n.readAt&&n.type==='message'&&n.requestId===activeChat.request&&n.offerId===activeChat.offer).map(n=>n.id);
+   if(ids.length)markNotificationsRead(ids);
+ },[user?.id,activeChat?.request,activeChat?.offer,data.notifications]);
+ function relatedOfferNotificationIds(requestId,offerId,types=['offer','order','reschedule']){
+   return (dataRef.current.notifications || []).filter(n=>!n.readAt&&n.requestId===requestId&&types.includes(n.type)&&(!offerId||n.type!=='offer'||n.offerId===offerId)).map(n=>n.id);
+ }
+ async function approvePendingAction(item,chosenOffer){
+   if(!item||actionLockRef.current||submittingApprovalKey||busy)return;
+   let path='',body={},msg='Booking approved',notifTypes=['offer'],offerId='';
+   if(item.kind==='offer'){
+     const offer=chosenOffer||item.offer;if(!offer)return;
+     offerId=offer.id;
+     path='requests/'+item.request.id+'/offers/'+offer.id+'/confirm';
+     body={revision:offer.revision};
+     msg=item.request.category==='Housing'?'Viewing confirmed':item.request.category==='Transport'?'Ride confirmed':'Booking approved';
+   }else if(item.kind==='reschedule'){
+     path='requests/'+item.request.id+'/reschedule-response';
+     body={proposalId:item.proposal.id,decision:'accept'};
+     msg='New booking time approved';
+     notifTypes=['reschedule'];
+   }else if(item.kind==='food-order'){
+     path='requests/'+item.request.id+'/order-response';
+     body={decision:'accept'};
+     msg='Order accepted';
+     notifTypes=['order'];
+   }else return;
+   actionLockRef.current=true;setSubmittingApprovalKey(item.key);setApprovalError('');
+   try{
+     await send(path,body,()=>{
+       setForcedApprovalKey(prev=>prev===item.key?'':prev);
+       setToast(msg);
+       const ids=relatedOfferNotificationIds(item.request.id,offerId,notifTypes);
+       if(ids.length)markNotificationsRead(ids);
+     },errMsg=>setApprovalError(errMsg||'Could not approve this booking. Please try again.'));
+   }finally{
+     actionLockRef.current=false;setSubmittingApprovalKey('');
+   }
+ }
+ async function declinePendingAction(item,chosenOffer){
+   if(!item||actionLockRef.current||submittingApprovalKey||busy)return;
+   let path='',body={},msg='Booking declined',notifTypes=['offer'],offerId='';
+   if(item.kind==='offer'){
+     const offer=chosenOffer||item.offer;if(!offer)return;
+     offerId=offer.id;
+     path='requests/'+item.request.id+'/offers/'+offer.id+'/decline';
+     body={revision:offer.revision};
+     msg='Offer declined';
+     notifTypes=['offer','message'];
+   }else if(item.kind==='reschedule'){
+     path='requests/'+item.request.id+'/reschedule-response';
+     body={proposalId:item.proposal.id,decision:'decline'};
+     msg='Original booking time kept';
+     notifTypes=['reschedule'];
+   }else if(item.kind==='food-order'){
+     path='requests/'+item.request.id+'/order-response';
+     body={decision:'decline'};
+     msg='Order declined';
+     notifTypes=['order'];
+   }else return;
+   actionLockRef.current=true;setSubmittingApprovalKey(item.key);setApprovalError('');
+   try{
+     await send(path,body,()=>{
+       setForcedApprovalKey(prev=>prev===item.key?'':prev);
+       setToast(msg);
+       const ids=relatedOfferNotificationIds(item.request.id,offerId,notifTypes);
+       if(ids.length)markNotificationsRead(ids);
+     },errMsg=>setApprovalError(errMsg||'Could not decline this booking. Please try again.'));
+   }finally{
+     actionLockRef.current=false;setSubmittingApprovalKey('');
+   }
+ }
+ function openActionRequired(){
+   setApprovalError('');
+   if(customerApprovals.length){setModal(null);setForcedApprovalKey(customerApprovals[0].key);return;}
+   if(actionItems.length){go('Requests');setRequestTab(user?.accountRole==='provider'?'Incoming':'Mine');}
+ }
  function archiveRequest(r,archived){send('requests/'+r.id+'/archive',{archived},()=>{if(routeRef.current.requestId===r.id){navigate('/app/requests',true);setRequestTab(r.owner===user.id?'Mine':'Incoming');}else if(modalRef.current?.request===r.id)close();setToast(archived?'Cleared from My Requests':'Restored to request history');});}
- function viewRequest(r){send('requests/'+r.id+'/seen',{},()=>{navigate('/app/requests');setRequestTab(r.owner===user.id?'Mine':'Incoming');open('request-detail',{request:r.id});});}
- function openNotification(n){send('notifications/'+n.id+'/read',{open:true},result=>{
-   const r=result.request,d=result.destination;setData(prev=>({...prev,requests:[...prev.requests.filter(x=>x.id!==r.id),r]}));
-   navigate('/app/requests');setRequestTab(r.owner===user.id?'Mine':'Incoming');
-   if(d.screen==='chat')open('chat',{request:d.request,offer:d.offer});
-   else {open('request-detail',{request:d.request,focusOffer:d.screen==='offer'?d.offer:undefined});}
- });}
+ function viewRequest(r,focusOffer){send('requests/'+r.id+'/seen',{},()=>{navigate('/app/requests');setRequestTab(r.owner===user.id?'Mine':'Incoming');open('request-detail',{request:r.id,focusOffer});});}
+ function openNotification(n){
+   const extra=n.type==='offer'?(dataRef.current.notifications || []).filter(x=>!x.readAt&&x.id!==n.id&&x.type==='offer'&&x.requestId===n.requestId&&x.offerId===n.offerId).map(x=>x.id):[];
+   send('notifications/'+n.id+'/read',{open:true},result=>{
+     if(extra.length)markNotificationsRead(extra);
+     const r=result.request,d=result.destination;setData(prev=>({...prev,requests:[...prev.requests.filter(x=>x.id!==r.id),r]}));
+     navigate('/app/requests');setRequestTab(r.owner===user.id?'Mine':'Incoming');
+     if(d.screen==='chat')open('chat',{request:d.request,offer:d.offer});
+     else {open('request-detail',{request:d.request,focusOffer:d.screen==='offer'?d.offer:undefined});}
+   });
+ }
  function request(target){if(target?.food?.kind==='menu'){gated('food-order',{listing:target.id});return;}if(target?.category==='Delivery'){gated('delivery-request',{listing:target.id});return;}gated('request',{target,category:target?.category || (page==='Housing'?'Housing':category)});}
  function choose(cat){
    if(cat==='Housing'){go('Housing');return;}
@@ -239,12 +353,13 @@ function App(){
  if(sessionStatus==='checking')return <div className="session-check" role="status"><Logo/><p>Opening Campus Loop…</p></div>;
  if(!user||route.kind!=='protected')return <div className="public-entry"><div className="public-install"><PwaPanel user={user}/></div>{error&&<p className="error public-error" role="alert">{error}</p>}{route.kind==='signin'||route.kind==='signup'?<main className="auth-screen"><a className="auth-back" href="/" onClick={e=>{e.preventDefault();setError('');navigate(welcomePath(route.next));}}>← Back to welcome</a><div className="auth-card"><AccountForm key={route.kind+(route.requiredRole || '')} signup={route.kind==='signup'} accountRole={route.requiredRole} requiredRole={route.requiredRole} campuses={data.campuses} busy={busy} onSend={send} onError={setError} onSuccess={finishAuth} onModeChange={(signup,role)=>{setError('');navigate(signup&&!role?'/':authPath({signup,role,next:route.next}));}}/></div></main>:<Welcome content={data.welcome} next={route.next} onNavigate={navigate}/>}</div>;
  return <>
- {guideOpen&&<GuideMenu activeId={page==='Guide'?guideId:null} items={guide.menuItems} onClose={()=>setGuideOpen(false)} onChoose={id=>{setGuideOpen(false);navigate(guideHref(id));}} user={user} page={page} incoming={incoming} unread={unread} onNavigate={next=>{setGuideOpen(false);go(next);}} onOffer={()=>{setGuideOpen(false);setPhoto('');gated('business-edit',{setup:true});}} onHelp={()=>{setGuideOpen(false);open('help-center');}}/>}
+ {guideOpen&&<GuideMenu activeId={page==='Guide'?guideId:null} items={guide.menuItems} onClose={()=>setGuideOpen(false)} onChoose={id=>{setGuideOpen(false);navigate(guideHref(id));}} user={user} page={page} incoming={incoming} unread={unread} actionRequired={actionRequiredCount} onActionRequired={openActionRequired} onNavigate={next=>{setGuideOpen(false);go(next);}} onOffer={()=>{setGuideOpen(false);setPhoto('');gated('business-edit',{setup:true});}} onHelp={()=>{setGuideOpen(false);open('help-center');}}/>}
  <header className="cl-app-header"><div className="header-inner">
    <button className="icon-btn guide-menu-toggle" aria-label="Open Campus Guide" aria-controls="campus-guide-menu" aria-expanded={guideOpen} onClick={()=>setGuideOpen(!guideOpen)}><Menu size={22}/></button>
    <button className="brand" aria-label="Campus Loop home" onClick={()=>go('Dashboard')}><Logo/><span className="cl-header-tagline">Campus Services Made Easy</span></button>
    <button className="campus" aria-label={'Campus: '+campusName} onClick={()=>open('campus')}><MapPin size={14}/><span className="campus-full">{campusName}</span><span className="campus-short">DELSU</span><ChevronDown size={12}/></button>
    <div className="header-actions">
+     {actionRequiredCount>0&&<button type="button" className="icon-btn cl-header-action-required" title="Action Required" aria-label={'Action Required · '+actionRequiredCount} onClick={openActionRequired}><AlertCircle size={19}/><b className="action-required-count">{actionRequiredCount}</b></button>}
      <button className="icon-btn cl-header-notifications" title="Notifications" aria-label={'Notifications'+(unread?' · '+unread+' unread':'')} onClick={()=>go('Notifications')}><Bell size={19}/>{unread>0&&<b className="notification-count">{unread}</b>}</button>
      <button className="dark account" aria-label={user?'Open your account':'Sign in'} onClick={()=>user?go('Account'):open('account')}>{user?<Avatar name={user.name} src={user.avatarUrl}/>:'Sign in'}</button>
    </div>
@@ -268,6 +383,7 @@ function App(){
    <GuideLinks items={guide.menuItems} activeId={page==='Guide'?guideId:null} onChoose={id=>navigate(guideHref(id))}/>
 
    <div className="cl-sidebar-group">ACCOUNT</div>
+   {actionRequiredCount>0&&<button className="cl-sidebar-btn cl-sidebar-action-required" onClick={openActionRequired}><AlertCircle size={18}/><span>Action Required</span><span className="cl-sidebar-badge is-action-required">{actionRequiredCount}</span></button>}
    <button className={'cl-sidebar-btn'+(page==='Notifications'?' is-active':'')} onClick={()=>go('Notifications')}><Bell size={18}/><span>Notifications</span>{unread>0&&<span className="cl-sidebar-badge">{unread}</span>}</button>
    <button className={'cl-sidebar-btn'+(page==='Account'?' is-active':'')} onClick={()=>go('Account')}><User size={18}/><span>Account</span></button>
    <button className="cl-sidebar-btn" onClick={()=>open('help-center')}><HelpCircle size={18}/><span>Help &amp; Support</span></button>
@@ -304,13 +420,13 @@ function App(){
    <Roommates data={data} busy={busy} send={send} error={error} setError={setError} onSignIn={()=>open('account',{signup:true})}/>
  </>}
 
- {page==='Dashboard'&&user&&<AccountDashboard user={user} campus={campusName} requests={requests} listings={mine} allListings={listings} businesses={ownBusinesses} categories={categories} announcements={data.announcements || []} unfinishedBusiness={unfinishedBusiness} savedCount={data.savedListingIds?.length || 0} ratings={ratings} onRequest={()=>request()} onCreate={()=>gated('business-edit',{setup:true})} onManage={()=>go('My listings')} onRequests={()=>{go('Requests');setRequestTab(user.accountRole==='provider'?'Incoming':'Mine');}} onBrowse={()=>go('Explore')} onSearch={q=>{setQuery(q);setCategory('');setFoodPath('all');setAreaFilter('');setModeFilter('');go('Explore');}} onCategory={cat=>choose(cat)} onOpenListing={profile} onSaved={()=>go('Saved')} onAppointments={()=>go('Appointments')} onHelp={()=>open('help-center')} onMessages={()=>go('Requests')} onEditProfile={()=>open('edit-profile')} onSetup={()=>open('role-setup')} onOpen={viewRequest}/>}
+ {page==='Dashboard'&&user&&<AccountDashboard user={user} campus={campusName} requests={requests} listings={mine} allListings={listings} businesses={ownBusinesses} categories={categories} announcements={data.announcements || []} unfinishedBusiness={unfinishedBusiness} savedCount={data.savedListingIds?.length || 0} ratings={ratings} actionRequired={actionItems} submittingActionKey={submittingApprovalKey} actionError={approvalError} onApproveAction={approvePendingAction} onDeclineAction={declinePendingAction} onRequest={()=>request()} onCreate={()=>gated('business-edit',{setup:true})} onManage={()=>go('My listings')} onRequests={()=>{go('Requests');setRequestTab(user.accountRole==='provider'?'Incoming':'Mine');}} onBrowse={()=>go('Explore')} onSearch={q=>{setQuery(q);setCategory('');setFoodPath('all');setAreaFilter('');setModeFilter('');go('Explore');}} onCategory={cat=>choose(cat)} onOpenListing={profile} onSaved={()=>go('Saved')} onAppointments={()=>go('Appointments')} onHelp={()=>open('help-center')} onMessages={()=>go('Requests')} onEditProfile={()=>open('edit-profile')} onSetup={()=>open('role-setup')} onOpen={viewRequest}/>}
 
- {page==='Notifications'&&user&&<Notifications notifications={data.notifications || []} unreadCount={unread} busy={busy} onOpen={openNotification} onRead={n=>send('notifications/'+n.id+'/read',{})} onReadAll={()=>send('notifications/read-all',{})}/>}
+ {page==='Notifications'&&user&&<Notifications notifications={data.notifications || []} unreadCount={unread} busy={busy} onOpen={openNotification} onRead={n=>{const extra=n.type==='offer'?(data.notifications || []).filter(x=>!x.readAt&&x.id!==n.id&&x.type==='offer'&&x.requestId===n.requestId&&x.offerId===n.offerId).map(x=>x.id):[];send('notifications/'+n.id+'/read',{},()=>{if(extra.length)markNotificationsRead(extra);});}} onReadAll={()=>send('notifications/read-all',{})}/>}
 
- {page==='Appointments'&&<Appointments key={user.id} requests={requests} user={user} onOpen={viewRequest} busy={busy} onSave={reminders=>send('appointment-reminders',{reminders},()=>setToast('Reminder settings saved'))}/>}
+ {page==='Appointments'&&<><ActionRequiredSection items={actionItems} listings={listings} submittingKey={submittingApprovalKey} error={approvalError} onApprove={approvePendingAction} onDecline={declinePendingAction} onOpenRequest={viewRequest}/><Appointments key={user.id} requests={requests} user={user} onOpen={viewRequest} busy={busy} onSave={reminders=>send('appointment-reminders',{reminders},()=>setToast('Reminder settings saved'))}/></>}
 
- {page==='Requests'&&user&&<section className="workspace"><div className="section-head"><div><h1>{requestTab==='Mine'?'My Requests':'Incoming Requests'}</h1><p>{requestTab==='Mine'?'Track replies, compare offers and review your bookings.':'Matching requests for your available listings.'}</p></div><button className="dark" onClick={()=>request()}><Plus size={18}/> New request</button></div><div className="tabs">{['Mine','Incoming'].map(tab=><button key={tab} className={tab===requestTab?'selected':''} onClick={()=>setRequestTab(tab)}>{tab==='Mine'?'My Requests':'Incoming Requests'}{tab==='Incoming'&&incoming>0?' · '+incoming:''}</button>)}</div><RequestList key={user.id+'-'+requestTab} requests={requests} user={user} tab={requestTab} listings={listings} onOpen={viewRequest} onArchive={archiveRequest} busy={busy} onClear={after=>send('request-history/clear',{tab:requestTab},r=>{after();setToast(r.count?'Finished history cleared':'No finished requests to clear');})}/></section>}
+ {page==='Requests'&&user&&<><ActionRequiredSection items={actionItems} listings={listings} submittingKey={submittingApprovalKey} error={approvalError} onApprove={approvePendingAction} onDecline={declinePendingAction} onOpenRequest={viewRequest}/><section className="workspace"><div className="section-head"><div><h1>{requestTab==='Mine'?'My Requests':'Incoming Requests'}</h1><p>{requestTab==='Mine'?'Track replies, compare offers and review your bookings.':'Matching requests for your available listings.'}</p></div><button className="dark" onClick={()=>request()}><Plus size={18}/> New request</button></div><div className="tabs">{['Mine','Incoming'].map(tab=><button key={tab} className={tab===requestTab?'selected':''} onClick={()=>setRequestTab(tab)}>{tab==='Mine'?'My Requests':'Incoming Requests'}{tab==='Incoming'&&incoming>0?' · '+incoming:''}</button>)}</div><RequestList key={user.id+'-'+requestTab} requests={requests} user={user} tab={requestTab} listings={listings} onOpen={viewRequest} onArchive={archiveRequest} busy={busy} onClear={after=>send('request-history/clear',{tab:requestTab},r=>{after();setToast(r.count?'Finished history cleared':'No finished requests to clear');})}/></section></>}
 
  {page==='My listings'&&user&&<MyBusinessPage user={user} ownBusinesses={ownBusinesses} ownServices={ownServices} busy={busy} onCreateBusiness={()=>gated('business-edit')} onAddService={addBusinessService} onViewBusiness={viewBusiness} onEditListing={l=>{setPhoto(l.image);gated('edit',{listing:l.id});}} onToggleAvailability={l=>send('listings/'+l.id+'/availability',{available:!l.available})} onSetupRole={()=>open('role-setup',{requiredRole:'provider'})} onSwitchToProvider={()=>open('account-switcher',{requiredRole:'provider'})} onLinkGoogle={credential=>send('account/google',{credential,link:true},()=>setToast('Google account connected'))} onError={setError}/>}
 
@@ -322,14 +438,15 @@ function App(){
  </main></div>
 
  {user&&<nav className="campus-mobile-tabs" aria-label="Mobile app navigation">
-  <button className={page==='Dashboard'?'selected':''} onClick={()=>go('Dashboard')}><House size={20}/><span>Home</span></button>
+  <button className={page==='Dashboard'?'selected':''} onClick={()=>go('Dashboard')}><House size={20}/><span>Home</span>{actionRequiredCount>0&&<b>{actionRequiredCount}</b>}</button>
   <button className={page==='Explore'?'selected':''} onClick={()=>go('Explore')}><Search size={20}/><span>Explore</span></button>
   <button className={['My listings','Business'].includes(page)?'selected':''} onClick={()=>go('My listings')}><Store size={20}/><span>My Business</span></button>
   <button className={page==='Requests'?'selected':''} onClick={()=>go('Requests')}><BookOpen size={20}/><span>Requests</span>{incoming>0&&<b>{incoming}</b>}</button>
   <button className={page==='Account'?'selected':''} onClick={()=>go('Account')}><Avatar name={user.name} src={user.avatarUrl}/><span>Account</span></button>
  </nav>}
 
- {user?.accountRole==='provider'&&<ProviderSetupAssistant user={user} businesses={ownBusinesses} listings={ownServices} onCreateBusiness={()=>gated('business-edit')} onAddService={addBusinessService} onManage={()=>go('My listings')}/>}
+ {(user?.accountRole==='provider'||user?.accountRole==='customer')&&<ProviderSetupAssistant user={user} businesses={ownBusinesses} listings={ownServices} actionRequiredCount={actionRequiredCount} onCreateBusiness={()=>gated('business-edit')} onAddService={addBusinessService} onManage={()=>go('My listings')} onBrowse={()=>go('Explore')} onRequest={()=>request()} onRequests={()=>{go('Requests');setRequestTab('Mine');}} onAppointments={()=>go('Appointments')} onNotifications={()=>go('Notifications')} onAccount={()=>go('Account')} onHelp={()=>open('help-center')}/>}
+ {activeApprovalPopup&&<BookingApprovalModal item={activeApprovalPopup} listings={listings} submittingKey={submittingApprovalKey} error={approvalError} onApprove={approvePendingAction} onDecline={declinePendingAction} onOpenRequest={(r,focusOffer)=>{setForcedApprovalKey('');setDismissedApprovalKeys(prev=>prev.includes(activeApprovalPopup.key)?prev:[...prev,activeApprovalPopup.key]);viewRequest(r,focusOffer);}} onDismiss={key=>{setApprovalError('');if(forcedApprovalKey===key)setForcedApprovalKey('');setDismissedApprovalKeys(prev=>prev.includes(key)?prev:[...prev,key]);}}/>}
  {media&&<MediaViewer {...media} onClose={()=>setMedia(null)}/>}
  {gallery&&<Gallery listing={gallery} videoFirst={gallery.videoFirst} onClose={()=>setGallery(null)}/>}
  <footer><Logo/><span>DELSU Abraka</span><button onClick={()=>{setPhoto('');gated('business-edit',{setup:true});}}>Offer a service <ArrowUpRight size={15}/></button></footer>
@@ -358,13 +475,14 @@ function App(){
  {modal.type==='role-setup'&&user&&<AccountRoleSetup user={user} requiredRole={modal.requiredRole} busy={busy} onSend={send} onSuccess={finishAuth}/>}
  {modal.type==='service-published'&&<><h2>Your service is live</h2><p>Students can now find and request your service.</p><div className="row-actions"><button className="dark" onClick={()=>open('profile',{listing:modal.listing})}>View listing</button><button className="secondary" onClick={()=>addBusinessService({id:modal.business,category:modal.initialCategory})}>Add another service</button></div></>}
  {modal.type==='edit'&&<EditForm categoryRecords={records} accountRole={user?.accountRole} listing={listing?{...listing,available:listing.storedAvailable ?? listing.available}:listing} businesses={ownBusinesses} initialBusinessId={modal.business} firstService={modal.firstService} initialCategory={modal.initialCategory} photo={photo} setPhoto={setPhoto} error={setError} busy={busy} onSend={b=>send('listings',b,r=>{if(modal.firstService){open('service-published',{listing:r.id,business:b.businessId,initialCategory:b.category});return;}close();if(b.category==='Housing')go('Housing');else if(b.businessId)viewBusiness(b.businessId);else go('My listings');setToast('Listing saved');})}/>}
-  {modal.type==='request-detail'&&activeRequest&&user&&<RequestDetail request={activeRequest} user={user} listings={listings} busy={busy} focusOffer={modal.focusOffer} onArchive={archiveRequest} requests={requests} onDelivery={r=>gated('delivery-request',{order:r.id})} onOpen={viewRequest} onOrderResponse={decision=>send('requests/'+activeRequest.id+'/order-response',{decision},()=>setToast('Order '+(decision==='accept'?'accepted':'declined')))} onCancel={()=>send('requests/'+activeRequest.id+'/cancel',{},()=>setToast('Request cancelled'))} onResend={appointment=>send('requests/'+activeRequest.id+'/resend',{appointment},r=>{navigate('/app/requests/'+r.id);setRequestTab('Mine');open('request-detail',{request:r.id});setToast('Request sent again');})} onAction={(action,body,after)=>send('requests/'+activeRequest.id+'/'+action,body,()=>{after?.();setToast('Changes saved');})} onBrowse={()=>{close();go(activeRequest.category==='Housing'?'Housing':'Explore');if(activeRequest.category!=='Housing')setCategory(activeRequest.category);}} onComplete={()=>send('requests/'+activeRequest.id+'/complete',{},()=>setToast(activeRequest.kind==='food-order'?'Order received':'Service completed'))} onReview={review=>send('requests/'+activeRequest.id+'/review',review,()=>{invalidateListingRating(activeRequest.booking?.listing);setToast('Review published');})} onAcceptBudget={body=>send('requests/'+activeRequest.id+'/offer',body,()=>setToast('Budget accepted. Waiting for the customer to confirm.'))} onQuote={()=>gated('quote',{request:activeRequest.id})} onChat={o=>open('chat',{request:activeRequest.id,offer:o.id})} onProfile={profile} onDecline={()=>send('requests/'+activeRequest.id+'/dismiss',{},()=>{close();setToast('Request declined');})}/>}
+  {modal.type==='request-detail'&&activeRequest&&user&&<RequestDetail request={activeRequest} user={user} listings={listings} busy={busy} focusOffer={modal.focusOffer} onArchive={archiveRequest} requests={requests} onDelivery={r=>gated('delivery-request',{order:r.id})} onOpen={viewRequest} onConfirmOffer={o=>send('requests/'+activeRequest.id+'/offers/'+o.id+'/confirm',{revision:o.revision},()=>{setToast(activeRequest.category==='Housing'?'Viewing confirmed':'Booking approved');const ids=relatedOfferNotificationIds(activeRequest.id,o.id);if(ids.length)markNotificationsRead(ids);})} onDeclineOffer={o=>send('requests/'+activeRequest.id+'/offers/'+o.id+'/decline',{revision:o.revision},()=>{setToast('Offer declined');const ids=relatedOfferNotificationIds(activeRequest.id,o.id,['offer','message']);if(ids.length)markNotificationsRead(ids);})} onOrderResponse={decision=>send('requests/'+activeRequest.id+'/order-response',{decision},()=>{setToast('Order '+(decision==='accept'?'accepted':'declined'));const ids=relatedOfferNotificationIds(activeRequest.id);if(ids.length)markNotificationsRead(ids);})} onCancel={()=>send('requests/'+activeRequest.id+'/cancel',{},()=>{setToast('Request cancelled');const ids=relatedOfferNotificationIds(activeRequest.id);if(ids.length)markNotificationsRead(ids);})} onResend={appointment=>send('requests/'+activeRequest.id+'/resend',{appointment},r=>{navigate('/app/requests/'+r.id);setRequestTab('Mine');open('request-detail',{request:r.id});setToast('Request sent again');})} onAction={(action,body,after)=>send('requests/'+activeRequest.id+'/'+action,body,()=>{after?.();setToast('Changes saved');if(action==='reschedule-response'){const ids=relatedOfferNotificationIds(activeRequest.id);if(ids.length)markNotificationsRead(ids);}})} onBrowse={()=>{close();go(activeRequest.category==='Housing'?'Housing':'Explore');if(activeRequest.category!=='Housing')setCategory(activeRequest.category);}} onComplete={()=>send('requests/'+activeRequest.id+'/complete',{},()=>setToast(activeRequest.kind==='food-order'?'Order received':'Service completed'))} onReview={review=>send('requests/'+activeRequest.id+'/review',review,()=>{invalidateListingRating(activeRequest.booking?.listing);setToast('Review published');})} onAcceptBudget={body=>send('requests/'+activeRequest.id+'/offer',body,()=>setToast('Budget accepted. Waiting for the customer to confirm.'))} onQuote={()=>gated('quote',{request:activeRequest.id})} onChat={o=>open('chat',{request:activeRequest.id,offer:o.id})} onProfile={profile} onDecline={()=>send('requests/'+activeRequest.id+'/dismiss',{},()=>{close();setToast('Request declined');})}/>}
  {modal.type==='quote'&&activeRequest&&<OfferForm request={activeRequest} listings={mine.filter(l=>activeRequest.options?.includes(l.id))} busy={busy} onSend={b=>send('requests/'+activeRequest.id+'/offer',b,()=>{open('request-detail',{request:activeRequest.id});setToast('Offer sent');})}/>}
  {modal.type==='chat'&&activeRequest&&activeOffer&&<><button className="text-btn" onClick={()=>open('request-detail',{request:activeRequest.id,focusOffer:activeOffer.id})}>← Back to request</button><div className="account-avatar-row"><Avatar name={isStudent?(listings.find(l=>l.id===activeOffer.listing)?.title || 'Provider'):activeRequest.student} src={isStudent?listings.find(l=>l.id===activeOffer.listing)?.providerAvatarUrl:activeRequest.customerAvatarUrl}/><h2>{isStudent?(listings.find(l=>l.id===activeOffer.listing)?.title || 'Provider'):activeRequest.student}</h2></div><p className="muted">{activeRequest.category} · {activeRequest.mode}</p>{!accepted&&<div className="terms"><strong>{naira(activeOffer.terms.price)} · {activeOffer.terms.time}</strong><OfferTerms terms={activeOffer.terms}/></div>}
- {isStudent&&activeRequest.status==='Open'&&<button className="dark" disabled={busy} onClick={()=>send('requests/'+activeRequest.id+'/offers/'+activeOffer.id+'/confirm',{revision:activeOffer.revision},()=>setToast(viewing?'Viewing confirmed':'Booking confirmed'))}>{viewing?'Confirm viewing':activeRequest.category==='Transport'?'Confirm ride':'Confirm booking'} <Check size={17}/></button>}
+ {activeOffer.status==='declined'&&<p className="muted">This offer has been declined.</p>}
+ {isStudent&&activeRequest.status==='Open'&&activeOffer.status!=='declined'&&<button className="dark" disabled={busy} onClick={()=>send('requests/'+activeRequest.id+'/offers/'+activeOffer.id+'/confirm',{revision:activeOffer.revision},()=>{setToast(viewing?'Viewing confirmed':'Booking confirmed');const ids=relatedOfferNotificationIds(activeRequest.id,activeOffer.id);if(ids.length)markNotificationsRead(ids);})}>{viewing?'Confirm viewing':activeRequest.category==='Transport'?'Confirm ride':'Confirm booking'} <Check size={17}/></button>}
  {activeRequest.transport&&<RideDetails ride={activeRequest.transport} exact={isStudent||accepted}/>}
  {accepted&&<BookingSummary request={activeRequest} listings={listings} compact/>}
- <ReportButton targetType="conversation" targetId={activeOffer.id} requestId={activeRequest.id} label="Report this conversation"/><MessageThread messages={activeOffer.messages} userId={user.id} busy={busy} canSend={activeRequest.status==='Open'||accepted} onSend={(message,after)=>send('requests/'+activeRequest.id+'/offers/'+activeOffer.id+'/message',{message},after)}/>
+ <ReportButton targetType="conversation" targetId={activeOffer.id} requestId={activeRequest.id} label="Report this conversation"/><MessageThread messages={activeOffer.messages} userId={user.id} busy={busy} canSend={(activeRequest.status==='Open'&&activeOffer.status!=='declined')||accepted} onSend={(message,after)=>send('requests/'+activeRequest.id+'/offers/'+activeOffer.id+'/message',{message},after)}/>
  </>}
  </div></div>}
  {authPrompt&&<div className="overlay auth-overlay"><div className="dialog" role="dialog" aria-modal="true" aria-label="Sign in to continue"><button className="icon-btn close" aria-label="Return to draft" onClick={()=>{setAuthPrompt(false);setError('');}}>×</button>{error&&<p className="error" role="alert">{error}</p>}<AccountForm requiredRole={requiredFor(modal?.type,modal)} campuses={data.campuses} busy={busy} onSend={send} onError={setError} onSuccess={finishAuth}/></div></div>}
